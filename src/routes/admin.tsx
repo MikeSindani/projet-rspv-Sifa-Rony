@@ -37,7 +37,8 @@ import { invitationTemplates, type InvitationTemplate } from '../lib/templates'
 import { InvitationTemplateRenderer } from '../components/InvitationTemplateRenderer'
 import { StageMapsField } from '../components/StageMapsField'
 import { StageAccessOptions } from '../components/StageAccessOptions'
-import { StageTablesDialog } from '../components/StageTablesDialog'
+import { GuestEditSidebar, type GuestEditValues } from '../components/GuestEditSidebar'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/table'
 import { googleMapsUrl } from '../lib/maps-location'
 import { eventPrimaryStage, formatEventDay, validEventDate } from '../lib/event-date'
 import { isPhotoSetting, PhotoSlot, TemplatePhotoSettings } from '../components/TemplatePhotoSettings'
@@ -504,7 +505,7 @@ function AdminPage() {
   const [selected, setSelected] = useState('')
   const [selectedInvitationId, setSelectedInvitationId] = useState('')
   const [selectedPersonId, setSelectedPersonId] = useState('')
-  const [tablePersonId, setTablePersonId] = useState('')
+  const [editingPersonId, setEditingPersonId] = useState('')
   const [guestFilter, setGuestFilter] = useState<'all' | 'accepted' | 'pending' | 'arrived' | 'declined'>('all')
   const [creatingForEvent, setCreatingForEvent] = useState('')
   const [section, setSection] = useState('Vue générale')
@@ -802,11 +803,12 @@ function AdminPage() {
   const arrived = people.filter((p) => p.checkIn)
   const pending = people.filter((p) => !p.response)
   const selectedPerson = people.find((person) => person.id === selectedPersonId)
-  const tablePerson = people.find((person) => person.id === tablePersonId)
+  const editingPerson = people.find((person) => person.id === editingPersonId)
+  const editingGroups = current?.invitations.find((invite) => invite.groups.some((group) => group.id === editingPerson?.group.id))?.groups ?? []
   const seatOptions = people.flatMap((person) => person.seats ?? [])
 
   function renderStageTables(person: Person) {
-    return <button type="button" onClick={() => setTablePersonId(person.id)}
+    return <button type="button" onClick={() => setEditingPersonId(person.id)}
       className="rounded-lg border border-[#eadfe1] px-3 py-2 text-left text-xs font-semibold text-[#8d2834]">
       {person.seats?.length ? person.seats.map((seat) => {
         const stage = current?.program.find((item) => item.id === seat.stageId)
@@ -815,15 +817,15 @@ function AdminPage() {
     </button>
   }
 
-  async function saveStageTables(personId: string, seats: { stageId: string; label: string }[]) {
+  async function saveGuest(personId: string, values: GuestEditValues) {
     const response = await fetch('/api/admin/events', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personId, stageTables: seats }),
+      body: JSON.stringify({ guestEdit: { personId, ...values } }),
     })
-    if (!response.ok) return false
-    setNotice('Tables mises à jour.')
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error ?? 'Impossible de modifier cet invité.')
+    setNotice('Invité mis à jour.')
     await refresh()
-    return true
   }
   const filtered = people.filter((p) => {
     const matchesStatus = guestFilter === 'all'
@@ -838,11 +840,6 @@ function AdminPage() {
     setGuestFilter(filter)
     setQuery('')
     setSection('Invités')
-  }
-
-  function openPerson(id: string) {
-    setSelectedPersonId(id)
-    setSection('Détail invité')
   }
 
   async function account(e: FormEvent) {
@@ -2414,7 +2411,7 @@ function AdminPage() {
                     <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#faf6f6] px-3.5 py-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <b className="text-sm">{p.name}</b>
+                          <button type="button" onClick={() => setEditingPersonId(p.id)} className="text-sm font-semibold text-[#9d1a27] hover:underline">{p.name}</button>
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${p.response?.status === 'accepted' ? 'bg-rose-50 text-rose-700' : p.response?.status === 'declined' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>
                             {p.response?.status === 'accepted' ? 'Confirmé' : p.response?.status === 'declined' ? 'A décliné' : 'En attente'}
                           </span>
@@ -2422,6 +2419,7 @@ function AdminPage() {
                         <p className="mt-0.5 text-xs text-[#7b6e71]">{p.group.label} · {p.group.number}</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onClick={() => setEditingPersonId(p.id)} className={softButton}>Modifier</button>
                         {inviteToken && showGroupLink ? (
                           <>
                             <a
@@ -2653,33 +2651,33 @@ function AdminPage() {
             })()}
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-sm">
-                <thead>
-                  <tr className="border-b text-xs text-[#8f8386]">
-                    <th className="py-3">Personne</th>
-                    <th>Groupe / référence</th>
-                    <th>Réponse</th>
-                    <th>Repas, boisson, allergie</th>
-                    <th>Arrivée</th>
-                    <th>Table</th>
-                    <th>Invitation &amp; lien</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="min-w-[820px]">
+                <TableHeader>
+                  <TableRow className="border-b text-xs text-[#8f8386]">
+                    <TableHead className="py-3">Personne</TableHead>
+                    <TableHead>Groupe / référence</TableHead>
+                    <TableHead>Réponse</TableHead>
+                    <TableHead>Repas, boisson, allergie</TableHead>
+                    <TableHead>Arrivée</TableHead>
+                    <TableHead>Table</TableHead>
+                    <TableHead>Invitation &amp; lien</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filtered.map((p) => {
                     const inviteToken = getGroupInviteToken(p, p.group)
                     const groupLinkOwner = p.group.people.find((person) => person.inviteToken)
                     const showGroupLink = p.group.rsvpMode !== 'COUPLE' || p.id === groupLinkOwner?.id
                     const url = inviteToken ? getPersonUrl(inviteToken) : ''
                     return (
-                      <tr key={p.id} className="border-b border-[#efe5e7]">
-                        <td className="py-3 font-medium"><button type="button" onClick={() => openPerson(p.id)} className="text-left text-[#9d1a27] hover:underline">{p.name}</button></td>
-                        <td>{p.group.label} · {p.group.number}</td>
-                        <td>{p.response?.status === 'accepted' ? 'Confirmé' : p.response?.status === 'declined' ? 'A décliné' : 'En attente'}</td>
-                        <td className="max-w-56 text-xs text-[#7b6e71]">{[p.response?.dietaryPreference, p.response?.drinkPreference, p.response?.allergies && `Allergie: ${p.response.allergies}`].filter(Boolean).join(' · ') || '—'}</td>
-                        <td>{p.checkIn ? 'Oui' : '—'}</td>
-                        <td>{renderStageTables(p)}</td>
-                        <td className="py-2">
+                      <TableRow key={p.id} className="border-b border-[#efe5e7]">
+                        <TableCell className="py-3 font-medium"><button type="button" onClick={() => setEditingPersonId(p.id)} className="text-left text-[#9d1a27] hover:underline">{p.name}</button></TableCell>
+                        <TableCell>{p.group.label} · {p.group.number}</TableCell>
+                        <TableCell>{p.response?.status === 'accepted' ? 'Confirmé' : p.response?.status === 'declined' ? 'A décliné' : 'En attente'}</TableCell>
+                        <TableCell className="max-w-56 text-xs text-[#7b6e71]">{[p.response?.dietaryPreference, p.response?.drinkPreference, p.response?.allergies && `Allergie: ${p.response.allergies}`].filter(Boolean).join(' · ') || '—'}</TableCell>
+                        <TableCell>{p.checkIn ? 'Oui' : '—'}</TableCell>
+                        <TableCell>{renderStageTables(p)}</TableCell>
+                        <TableCell className="py-2">
                           {inviteToken && showGroupLink ? (
                             <div className="flex flex-wrap items-center gap-1.5">
                               <a
@@ -2721,12 +2719,12 @@ function AdminPage() {
                               <RefreshCw size={12} className={regenBusyId === p.id ? 'animate-spin' : ''} /> {regenBusyId === p.id ? 'Génération…' : 'Générer le lien'}
                             </button>
                           )}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     )
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
               {filtered.length === 0 && <p className="py-8 text-center text-sm text-[#7b6e71]">Aucun convive dans cette liste.</p>}
             </div>
           </section>
@@ -2913,39 +2911,25 @@ function AdminPage() {
                   </label>
                 </div>
 
-                <div className="mt-4 space-y-3">
-                  {people.filter((person) => `${person.name} ${person.group.label} ${person.group.number}`.toLowerCase().includes(query.trim().toLowerCase())).map((person) => (
-                    <article key={person.id} className="rounded-xl border border-[#ede6e7] bg-[#fcf9f9] p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <button type="button" onClick={() => openPerson(person.id)} className="break-words text-left font-semibold text-[#9d1a27] hover:underline">{person.name}</button>
-                          <p className="mt-1 text-xs text-[#7b6e71]">{person.group.label} · {person.group.number}</p>
-                        </div>
-                        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${person.response?.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : person.response?.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
-                          {person.response?.status === 'accepted' ? 'Confirmé' : person.response?.status === 'declined' ? 'A décliné' : 'En attente'}
-                        </span>
-                      </div>
-                      <div className="mt-3 grid gap-2 text-xs text-[#665258] sm:grid-cols-2">
-                        <p><b>Repas</b> · {person.response?.dietaryPreference || 'Non renseigné'}</p>
-                        <p><b>Boisson</b> · {person.response?.drinkPreference || 'Non renseignée'}</p>
-                        {person.response?.allergies && <p><b>Allergies</b> · {person.response.allergies}</p>}
-                        <p><b>Arrivée</b> · {person.checkIn ? 'Déjà sur place' : 'Non enregistrée'}</p>
-                        {(current?.rsvpQuestions ?? []).map((question) => {
-                          const answer = person.response?.customAnswers?.[question.id]
-                          if (answer === undefined || answer === null || answer === '') return null
-                          const display = typeof answer === 'boolean' ? (answer ? 'Oui' : 'Non') : Array.isArray(answer) ? answer.join(', ') : String(answer)
-                          return <p key={question.id}><b>{question.label}</b> · {display}</p>
-                        })}
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#ede6e7] pt-3">
-                        <span className="text-xs font-semibold text-[#665258]">Table</span>
-                        {renderStageTables(person)}
-                      </div>
-                    </article>
-                  ))}
-                  {!people.filter((person) => `${person.name} ${person.group.label} ${person.group.number}`.toLowerCase().includes(query.trim().toLowerCase())).length && (
-                    <p className="py-8 text-center text-sm text-[#8f8386]">{people.length ? 'Aucun invité ne correspond à la recherche.' : 'Aucun invité pour cet événement.'}</p>
-                  )}
+                <div className="mt-4">
+                  <Table>
+                    <TableHeader><TableRow>
+                      <TableHead>Personne</TableHead><TableHead>Groupe</TableHead><TableHead>Réponse</TableHead><TableHead>Arrivée</TableHead><TableHead>Action</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {people.filter((person) => `${person.name} ${person.group.label} ${person.group.number}`.toLowerCase().includes(query.trim().toLowerCase())).map((person) => (
+                        <TableRow key={person.id}>
+                          <TableCell className="font-semibold">{person.name}</TableCell>
+                          <TableCell>{person.group.label} · {person.group.number}</TableCell>
+                          <TableCell>{person.response?.status === 'accepted' ? 'Confirmé' : person.response?.status === 'declined' ? 'A décliné' : 'En attente'}</TableCell>
+                          <TableCell>{person.checkIn ? 'Sur place' : '—'}</TableCell>
+                          <TableCell><button type="button" onClick={() => setEditingPersonId(person.id)} className={softButton}>Modifier</button></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {!people.filter((person) => `${person.name} ${person.group.label} ${person.group.number}`.toLowerCase().includes(query.trim().toLowerCase())).length &&
+                    <p className="py-8 text-center text-sm text-[#8f8386]">Aucun invité à afficher.</p>}
                 </div>
                 </section>
 
@@ -3032,9 +3016,9 @@ function AdminPage() {
           </>
         )}
 
-        {tablePerson && <StageTablesDialog name={tablePerson.name} stages={current?.program ?? []}
-          seats={tablePerson.seats ?? []} options={seatOptions} onClose={() => setTablePersonId('')}
-          onSave={(seats) => saveStageTables(tablePerson.id, seats)} />}
+        {editingPerson && <GuestEditSidebar key={editingPerson.id} guest={editingPerson} groups={editingGroups}
+          stages={current?.program ?? []} seatOptions={seatOptions} onClose={() => setEditingPersonId('')}
+          onSave={(values) => saveGuest(editingPerson.id, values)} />}
         {preview && (
           <div
             role="dialog"

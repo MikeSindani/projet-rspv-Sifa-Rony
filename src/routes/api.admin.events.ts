@@ -112,6 +112,7 @@ export const Route = createFileRoute('/api/admin/events')({
         personId?: string
         table?: string
         stageTables?: Array<{ stageId: string; label: string }>
+        guestEdit?: { personId: string; name: string; groupId: string; newGroupName?: string; seats: Array<{ stageId: string; label: string }> }
         eventId?: string
         eventActive?: boolean
         invitationId?: string
@@ -136,6 +137,66 @@ export const Route = createFileRoute('/api/admin/events')({
         }
       }
       try { data = await request.json() } catch { return Response.json({ error: 'JSON invalide' }, { status: 400 }) }
+      if (data.guestEdit) {
+        const edit = data.guestEdit
+        if (typeof edit.name !== 'string' || !edit.name.trim() || typeof edit.groupId !== 'string' || !Array.isArray(edit.seats)) {
+          return Response.json({ error: 'Nom ou groupe invalide.' }, { status: 400 })
+        }
+        const person = await prisma.invitedPerson.findFirst({
+          where: { id: edit.personId, group: { event: { ownerId: user.id } } },
+          include: { group: true },
+        })
+        if (!person) return Response.json({ error: 'Invité introuvable.' }, { status: 404 })
+        const stages = await prisma.eventStage.findMany({ where: { eventId: person.group.eventId, usesTables: true }, select: { id: true } })
+        if (edit.seats.some((seat) => !seat || typeof seat.label !== 'string' || !stages.some((stage) => stage.id === seat.stageId))) {
+          return Response.json({ error: 'Table invalide pour cette cérémonie.' }, { status: 400 })
+        }
+        const moving = edit.groupId !== person.groupId
+        const converting = moving && edit.groupId === 'convert' && person.group.rsvpMode === 'COUPLE'
+        if (moving && person.group.rsvpMode === 'COUPLE' && !converting) {
+          return Response.json({ error: 'Le groupe couple ne peut pas être séparé.' }, { status: 400 })
+        }
+        const newName = typeof edit.newGroupName === 'string' ? edit.newGroupName.trim().slice(0, 120) : ''
+        if (moving && edit.groupId === 'new' && !newName) return Response.json({ error: 'Indiquez le nom du groupe.' }, { status: 400 })
+        const destination = moving && edit.groupId !== 'new' && !converting ? await prisma.invitationGroup.findFirst({
+          where: { id: edit.groupId, eventId: person.group.eventId, invitationId: person.group.invitationId, rsvpMode: 'INDIVIDUAL' },
+        }) : null
+        if (moving && edit.groupId !== 'new' && !converting && !destination) return Response.json({ error: 'Groupe de destination introuvable.' }, { status: 404 })
+        await prisma.$transaction(async (tx) => {
+          let groupId = person.groupId
+          if (converting) {
+            await tx.invitationGroup.update({ where: { id: person.groupId }, data: { rsvpMode: 'INDIVIDUAL' } })
+          } else if (moving && edit.groupId === 'new') {
+            const count = await tx.invitedPerson.count({ where: { groupId: person.groupId } })
+            if (count === 1) {
+              await tx.invitationGroup.update({ where: { id: person.groupId }, data: { label: newName, rsvpMode: 'INDIVIDUAL' } })
+            } else {
+              const group = await tx.invitationGroup.create({ data: {
+                eventId: person.group.eventId, invitationId: person.group.invitationId,
+                number: `G-${randomBytes(8).toString('hex').toUpperCase()}`, label: newName, rsvpMode: 'INDIVIDUAL', maxGuests: 1,
+              } })
+              groupId = group.id
+            }
+          } else if (destination) groupId = destination.id
+          await tx.invitedPerson.update({ where: { id: person.id }, data: { name: edit.name.trim().slice(0, 100), groupId } })
+          if (groupId !== person.groupId) {
+            const remaining = await tx.invitedPerson.count({ where: { groupId: person.groupId } })
+            if (!remaining) await tx.invitationGroup.delete({ where: { id: person.groupId } })
+            else await tx.invitationGroup.update({ where: { id: person.groupId }, data: { maxGuests: remaining } })
+            const total = await tx.invitedPerson.count({ where: { groupId } })
+            await tx.invitationGroup.update({ where: { id: groupId }, data: { maxGuests: total } })
+          }
+          for (const seat of edit.seats) {
+            const label = seat.label.trim().replace(/\s+/g, ' ').slice(0, 40)
+            if (label) await tx.stageSeat.upsert({
+              where: { personId_stageId: { personId: person.id, stageId: seat.stageId } },
+              create: { personId: person.id, stageId: seat.stageId, label }, update: { label },
+            })
+            else await tx.stageSeat.deleteMany({ where: { personId: person.id, stageId: seat.stageId } })
+          }
+        })
+        return Response.json({ ok: true })
+      }
       if (data.personId && Array.isArray(data.stageTables)) {
         const person = await prisma.invitedPerson.findFirst({
           where: { id: data.personId, group: { event: { ownerId: user.id } } },
