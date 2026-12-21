@@ -24,6 +24,7 @@ import { DEFAULT_INVITATION_COLOR, invitationColor } from '../lib/invitation-col
 import { PhotoInvitationHero, PhotoInvitationGallery } from './PhotoInvitationDesign'
 import { googleMapsUrl, mapsSearchUrl } from '../lib/maps-location'
 import { eventDateIso as getEventDateIso, eventPrimaryStage, formatEventDay } from '../lib/event-date'
+import { stageLocation } from '../lib/stage-location'
 
 export type SifaRonyStage = {
   id?: string
@@ -35,6 +36,9 @@ export type SifaRonyStage = {
   venue: string
   address?: string
   mapsUrl?: string
+  themeImage?: string
+  usesTables?: boolean
+  table?: string
   dressCode?: string
   decor?: string
   description?: string
@@ -764,8 +768,9 @@ function HeroCard({
   const reception = program.find((stage) => stage.kind === 'reception')
   const featuredStage = mainStage ?? reception
   const displayTime = featuredStage?.startTime || settings.ceremonyTime || 'Heure à préciser'
-  const displayVenue = featuredStage?.venue || settings.ceremonyVenue || 'Lieu à préciser'
-  const displayAddress = featuredStage?.address || cityDisplay
+  const location = stageLocation(featuredStage)
+  const displayVenue = location.venue || settings.ceremonyVenue || 'Lieu à préciser'
+  const displayAddress = location.address || cityDisplay
   return (
     <section className="mx-auto max-w-3xl px-4 pb-10">
       <div
@@ -1114,6 +1119,7 @@ function ReceptionSection({
 
         {program.length > 0 ? (
           program.map((stage, index) => {
+            const location = stageLocation(stage)
             const icon =
               stage.kind === 'civil' ? (
                 <TownHallIcon className="h-7 w-7 text-[#231f20]" />
@@ -1142,12 +1148,14 @@ function ReceptionSection({
                 step={index + 1}
                 icon={icon}
                 title={stage.title || 'Étape du programme'}
-                place={stage.venue || 'Lieu à préciser'}
-                landmark={stage.address}
+                place={location.venue || 'Lieu à préciser'}
+                landmark={location.address}
                 city={settings.city}
-                themeBadge={stage.dressCode ? `Tenue : ${stage.dressCode}` : undefined}
+                themeBadge={stage.dressCode ? `Tenue : ${stage.dressCode}` : stage.themeImage ? 'Thème' : undefined}
+                themeImage={stage.themeImage}
+                table={stage.usesTables ? stage.table : undefined}
                 note={[stage.decor, stage.description].filter(Boolean).join(' · ')}
-                mapsUrl={googleMapsUrl(stage.mapsUrl) || mapsSearchUrl(stage.venue, stage.address, settings.city)}
+                mapsUrl={googleMapsUrl(stage.mapsUrl) || mapsSearchUrl(location.venue, location.address, settings.city)}
                 cardStyle={cardStyle}
                 accentColor={invitationColor(settings.accentColor)}
               />
@@ -1211,10 +1219,10 @@ function ReceptionSection({
 }
 
 function TimelineCard({
-  time, dateBadge, step, icon, title, place, landmark, city, themeBadge, themeImage, note, mapsUrl, cardStyle, accentColor,
+  time, dateBadge, step, icon, title, place, landmark, city, themeBadge, themeImage, table, note, mapsUrl, cardStyle, accentColor,
 }: {
   time: string; dateBadge?: string; step: number; icon: React.ReactNode; title: string
-  place: string; landmark?: string; city?: string; themeBadge?: string; themeImage?: string; note: string; mapsUrl: string; cardStyle: React.CSSProperties; accentColor: string
+  place: string; landmark?: string; city?: string; themeBadge?: string; themeImage?: string; table?: string; note: string; mapsUrl: string; cardStyle: React.CSSProperties; accentColor: string
 }) {
   const [showThemeModal, setShowThemeModal] = useState(false)
 
@@ -1255,6 +1263,7 @@ function TimelineCard({
           {title}
         </h3>
         <p className="mt-2 font-serif text-sm font-semibold text-[#231f20]">{place}</p>
+        {table && <p className="mt-2 font-serif text-sm font-semibold text-[var(--invite-accent)]">Votre place · {table}</p>}
         {landmark && (
           <p className="mt-0.5 font-serif text-xs font-medium text-[var(--invite-accent)]">
             {landmark}
@@ -1288,7 +1297,7 @@ function TimelineCard({
               >
                 <img
                   src={themeImage}
-                  alt="Palette de couleurs - Thème Fluo Tropicale"
+                  alt={`Photo du thème · ${title}`}
                   className="h-28 w-full object-cover object-top"
                 />
               </div>

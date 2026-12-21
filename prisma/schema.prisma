@@ -111,6 +111,11 @@ model EventStage {
   venue       String
   address     String   @default("")
   mapsUrl     String   @default("")
+  themeImage  String   @default("")
+  requiresQr  Boolean  @default(false)
+  usesTables  Boolean  @default(false)
+  seats       StageSeat[]
+  attendances StageAttendance[]
   dressCode   String   @default("")
   decor       String   @default("")
   position    Int      @default(0)
@@ -166,6 +171,30 @@ model InvitedPerson {
   group       InvitationGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   response    RSVPResponse?
   checkIn     CheckIn?
+  attendances StageAttendance[]
+  seats       StageSeat[]
+}
+
+model StageAttendance {
+  id        String        @id @default(cuid())
+  personId  String
+  stageId   String
+  person    InvitedPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+  stage     EventStage    @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  scannedAt DateTime      @default(now())
+  @@unique([personId, stageId])
+  @@index([stageId, scannedAt])
+}
+
+model StageSeat {
+  id       String        @id @default(cuid())
+  personId String
+  stageId  String
+  label    String
+  person   InvitedPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+  stage    EventStage    @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  @@unique([personId, stageId])
+  @@index([stageId, label])
 }
 
 model RSVPResponse {

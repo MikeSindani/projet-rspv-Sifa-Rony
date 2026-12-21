@@ -1,7 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowUpRight,
+  Bell,
   CalendarDays,
   Check,
   Clock3,
@@ -35,9 +36,11 @@ import {
 import { invitationTemplates, type InvitationTemplate } from '../lib/templates'
 import { InvitationTemplateRenderer } from '../components/InvitationTemplateRenderer'
 import { StageMapsField } from '../components/StageMapsField'
+import { StageAccessOptions } from '../components/StageAccessOptions'
+import { StageTablesDialog } from '../components/StageTablesDialog'
 import { googleMapsUrl } from '../lib/maps-location'
 import { eventPrimaryStage, formatEventDay, validEventDate } from '../lib/event-date'
-import { isPhotoSetting, TemplatePhotoSettings } from '../components/TemplatePhotoSettings'
+import { isPhotoSetting, PhotoSlot, TemplatePhotoSettings } from '../components/TemplatePhotoSettings'
 import QRCode from 'qrcode'
 import { RsvpQuestionBuilder } from '../components/RsvpQuestionBuilder'
 import { RsvpStatsPanel } from '../components/RsvpStatsPanel'
@@ -92,12 +95,15 @@ type Person = {
   inviteToken?: string | null
   response?: {
     status: string
+    updatedAt?: string
     customAnswers?: RsvpAnswersMap
     dietaryPreference?: string
     allergies?: string
     drinkPreference?: string
   } | null
-  checkIn?: unknown
+  checkIn?: { scannedAt?: string } | null
+  attendances?: Array<{ stageId: string; scannedAt: string }>
+  seats?: Array<{ stageId: string; label: string }>
 }
 type Group = { id: string; number: string; label: string; rsvpMode: RsvpMode; table?: string | null; people: Person[] }
 type InvitationData = { id: string; name: string; template: string; settings: Record<string, string>; groups: Group[] }
@@ -112,6 +118,9 @@ type ProgramStage = {
   venue: string
   address: string
   mapsUrl?: string
+  themeImage?: string
+  requiresQr?: boolean
+  usesTables?: boolean
   dressCode: string
   decor: string
 }
@@ -132,6 +141,8 @@ const stageSeed = (): ProgramStage[] => [
   {
     id: crypto.randomUUID(),
     kind: 'civil',
+    requiresQr: true,
+    usesTables: false,
     title: 'Mariage civil à la commune',
     description: '',
     date: '',
@@ -145,6 +156,8 @@ const stageSeed = (): ProgramStage[] => [
   {
     id: crypto.randomUUID(),
     kind: 'religious',
+    requiresQr: false,
+    usesTables: false,
     title: 'Cérémonie religieuse',
     description: '',
     date: '',
@@ -158,6 +171,8 @@ const stageSeed = (): ProgramStage[] => [
   {
     id: crypto.randomUUID(),
     kind: 'reception',
+    requiresQr: false,
+    usesTables: false,
     title: 'Fête et réception',
     description: '',
     date: '',
@@ -199,29 +214,6 @@ const softButton =
   'inline-flex items-center justify-center gap-2 rounded-xl border border-[#e8dadd] bg-white px-4 py-2.5 text-sm font-semibold text-[#9d1a27] transition hover:bg-[#fbf5f6]'
 const field =
   'w-full rounded-xl border border-[#e9dfe1] bg-[#fffdfd] px-3.5 py-2.5 text-sm text-[#2d2426] placeholder:text-[#a99da0] outline-none transition focus:border-[#b34854] focus:bg-white focus:ring-4 focus:ring-[#9d1a27]/10'
-
-function TableField({ value, onChange, options, onBlur, className = field }: {
-  value: string
-  onChange: (value: string) => void
-  options: string[]
-  onBlur?: () => void
-  className?: string
-}) {
-  const id = useId()
-  return <>
-    <input aria-label="Table de l’invité" list={id} value={value} maxLength={40}
-      onChange={(event) => onChange(event.target.value)} onBlur={onBlur}
-      placeholder="Ex. A12, Famille, 7" className={className} />
-    <datalist id={id}>{[...new Set(options.filter(Boolean))].map((option) => <option key={option} value={option}/>)}</datalist>
-  </>
-}
-
-function TableEditor({ value, options, onSave }: { value: string; options: string[]; onSave: (value: string) => void }) {
-  const [draft, setDraft] = useState(value)
-  return <TableField value={draft} onChange={setDraft} options={options}
-    onBlur={() => { if (draft.trim() !== value) onSave(draft) }}
-    className="w-32 rounded-lg border border-[#ede6e7] px-2 py-1.5 text-xs" />
-}
 
 function ShareChannels({ name, url }: { name: string; url: string }) {
   const message = `Bonjour ${name}, voici votre invitation personnelle : ${url}`
@@ -512,9 +504,11 @@ function AdminPage() {
   const [selected, setSelected] = useState('')
   const [selectedInvitationId, setSelectedInvitationId] = useState('')
   const [selectedPersonId, setSelectedPersonId] = useState('')
+  const [tablePersonId, setTablePersonId] = useState('')
   const [guestFilter, setGuestFilter] = useState<'all' | 'accepted' | 'pending' | 'arrived' | 'declined'>('all')
   const [creatingForEvent, setCreatingForEvent] = useState('')
   const [section, setSection] = useState('Vue générale')
+  const [notificationReadAt, setNotificationReadAt] = useState(0)
 
   const [eventType, setEventType] = useState('wedding')
   const [eventName, setEventName] = useState('')
@@ -522,7 +516,6 @@ function AdminPage() {
   const [slug, setSlug] = useState('')
   const [group, setGroup] = useState('')
   const [members, setMembers] = useState<string[]>([''])
-  const [memberTables, setMemberTables] = useState<string[]>([])
   const [rsvpMode, setRsvpMode] = useState<RsvpMode>('SINGLE')
   const [number, setNumber] = useState('INV-001')
   const [links, setLinks] = useState<LinkInfo[]>([])
@@ -554,7 +547,6 @@ function AdminPage() {
   const [guestTargetGroupId, setGuestTargetGroupId] = useState('')
   const [guestGroupLabel, setGuestGroupLabel] = useState('')
   const [guestNames, setGuestNames] = useState<string[]>([''])
-  const [guestTables, setGuestTables] = useState<string[]>([])
   const [guestRsvpMode, setGuestRsvpMode] = useState<RsvpMode>('SINGLE')
   const [guestBusy, setGuestBusy] = useState(false)
   const [regenBusyId, setRegenBusyId] = useState('')
@@ -650,6 +642,23 @@ function AdminPage() {
       : item))
   }
 
+  function renderStageAccess(stage: ProgramStage) {
+    return <StageAccessOptions requiresQr={stage.requiresQr} usesTables={stage.usesTables}
+      qrLocked={Boolean(stage.requiresQr && program.filter((item) => item.requiresQr).length === 1)}
+      onChange={(key, value) => setProgram((stages) => stages.map((item) =>
+        item.id === stage.id ? { ...item, [key]: value } : item))} />
+  }
+
+  function removeProgramStage(id: string) {
+    setProgram((stages) => {
+      const remaining = stages.filter((stage) => stage.id !== id)
+      if (remaining.length && !remaining.some((stage) => stage.requiresQr)) {
+        remaining[0] = { ...remaining[0], requiresQr: true }
+      }
+      return remaining
+    })
+  }
+
   function visibleTemplateSetting(key: string) {
     if (key === 'eventDate') return false
     if (section === 'Créer une invitation' && creatingForEvent &&
@@ -722,18 +731,23 @@ function AdminPage() {
   }
 
   useEffect(() => {
-    if (session) refresh()
+    if (!session) return
+    refresh()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 30000)
+    return () => window.clearInterval(timer)
   }, [session])
 
-  const current = events.find((e) => e.id === selected) ?? events[0]
-  const tableOptions = (current?.groups ?? []).flatMap((group) => group.people.map((person) => person.table ?? '')).filter(Boolean)
-  const creationTableOptions = [
-    ...(events.find((event) => event.id === creatingForEvent)?.groups ?? []).flatMap((group) => group.people.map((person) => person.table ?? '')),
-    ...memberTables,
-  ].filter(Boolean)
   useEffect(() => {
-    if (section === 'Créer une invitation') setMemberTables([])
-  }, [section])
+    if (session?.user.email) setNotificationReadAt(Number(localStorage.getItem(`gather-notifications-read:${session.user.email}`)) || 0)
+  }, [session?.user.email])
+
+  function markNotificationsRead() {
+    const now = Date.now()
+    setNotificationReadAt(now)
+    if (session?.user.email) localStorage.setItem(`gather-notifications-read:${session.user.email}`, String(now))
+  }
+
+  const current = events.find((e) => e.id === selected) ?? events[0]
   const currentInvitation = current?.invitations.find((invite) => invite.id === selectedInvitationId) ?? current?.invitations[0]
 
   useEffect(() => {
@@ -766,10 +780,51 @@ function AdminPage() {
     () => current?.groups.flatMap((g) => g.people.map((p) => ({ ...p, group: g }))) ?? [],
     [current],
   )
+  const notifications = useMemo(() => events.flatMap((event) => event.groups.flatMap((group) =>
+    group.people.flatMap((person) => {
+      const entries: Array<{ id: string; eventId: string; eventName: string; personId: string; name: string; title: string; date: string }> = []
+      const base = { eventId: event.id, eventName: event.name, personId: person.id, name: person.name }
+      if (person.response?.updatedAt && ['accepted', 'declined'].includes(person.response.status)) {
+        entries.push({ ...base, id: `rsvp:${person.id}:${person.response.updatedAt}`, title: person.response.status === 'accepted' ? 'Présence confirmée' : 'Invitation déclinée', date: person.response.updatedAt })
+      }
+      for (const attendance of person.attendances ?? []) {
+        const stage = event.program.find((item) => item.id === attendance.stageId)
+        entries.push({ ...base, id: `arrival:${person.id}:${attendance.stageId}`, title: `Arrivée · ${stage?.title || 'Cérémonie'}`, date: attendance.scannedAt })
+      }
+      if (person.checkIn?.scannedAt && !person.attendances?.length) {
+        entries.push({ ...base, id: `arrival:${person.id}`, title: 'Arrivée à l’événement', date: person.checkIn.scannedAt })
+      }
+      return entries
+    }),
+  )).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)), [events])
+  const unreadNotifications = notifications.filter((item) => Date.parse(item.date) > notificationReadAt).length
   const yes = people.filter((p) => p.response?.status === 'accepted')
   const arrived = people.filter((p) => p.checkIn)
   const pending = people.filter((p) => !p.response)
   const selectedPerson = people.find((person) => person.id === selectedPersonId)
+  const tablePerson = people.find((person) => person.id === tablePersonId)
+  const seatOptions = people.flatMap((person) => person.seats ?? [])
+
+  function renderStageTables(person: Person) {
+    return <button type="button" onClick={() => setTablePersonId(person.id)}
+      className="rounded-lg border border-[#eadfe1] px-3 py-2 text-left text-xs font-semibold text-[#8d2834]">
+      {person.seats?.length ? person.seats.map((seat) => {
+        const stage = current?.program.find((item) => item.id === seat.stageId)
+        return stage?.usesTables ? `${stage.title} : ${seat.label}` : ''
+      }).filter(Boolean).join(' · ') || 'Modifier les tables' : 'Modifier les tables'}
+    </button>
+  }
+
+  async function saveStageTables(personId: string, seats: { stageId: string; label: string }[]) {
+    const response = await fetch('/api/admin/events', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ personId, stageTables: seats }),
+    })
+    if (!response.ok) return false
+    setNotice('Tables mises à jour.')
+    await refresh()
+    return true
+  }
   const filtered = people.filter((p) => {
     const matchesStatus = guestFilter === 'all'
       || (guestFilter === 'accepted' && p.response?.status === 'accepted')
@@ -846,6 +901,10 @@ function AdminPage() {
   async function create(e: FormEvent) {
     e.preventDefault()
     setError('')
+    if (!creatingForEvent && !program.some((stage) => stage.requiresQr)) {
+      setError('Activez le contrôle QR pour au moins une cérémonie.')
+      return
+    }
     if (program.some((stage) => stage.mapsUrl && !googleMapsUrl(stage.mapsUrl))) {
       setError('Vérifiez les liens Google Maps du programme.')
       return
@@ -875,8 +934,6 @@ function AdminPage() {
           groups: [{
             number, label: group, rsvpMode,
             people: members.filter((name) => name.trim()).map((name) => name.trim()),
-            personTables: members.map((name, index) => ({ name: name.trim(), table: memberTables[index] ?? '' }))
-              .filter((person) => person.name).map((person) => person.table),
           }],
         }),
       })
@@ -920,6 +977,10 @@ function AdminPage() {
       setError('Complète le nom, la date, l’heure de début et le lieu de chaque étape du programme.')
       return
     }
+    if (!creatingForEvent && wizardStep === 3 && !program.some((stage) => stage.requiresQr)) {
+      setError('Activez le contrôle QR pour au moins une cérémonie.')
+      return
+    }
     const panel = createFormRef.current?.querySelector<HTMLElement>(`[data-create-step="${wizardStep}"]`)
     const invalid = panel?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input:invalid, select:invalid, textarea:invalid')
     if (invalid) {
@@ -928,19 +989,6 @@ function AdminPage() {
     }
     setWizardStep((step) => Math.min(wizardStepCount, step + 1))
     window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  async function setPersonTable(personId: string, table: string) {
-    const response = await fetch('/api/admin/events', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personId, table }),
-    })
-    if (!response.ok) {
-      setError('Impossible de modifier la table.')
-      return
-    }
-    refresh()
   }
 
   function getPersonUrl(inviteToken: string) {
@@ -1017,7 +1065,6 @@ function AdminPage() {
 
   function removeGuestName(index: number) {
     setGuestNames((names) => names.filter((_, i) => i !== index))
-    setGuestTables((tables) => guestNames.map((_, i) => tables[i] ?? '').filter((_, i) => i !== index))
   }
 
   async function addGuestsToExistingInvitation(e: FormEvent, invitationIdOverride?: string) {
@@ -1060,8 +1107,6 @@ function AdminPage() {
             groupId: guestTargetGroupId || undefined,
             groupLabel: guestTargetGroupId ? undefined : guestGroupLabel.trim() || undefined,
             rsvpMode: guestTargetGroupId ? undefined : guestRsvpMode,
-            personTables: guestNames.map((name, index) => ({ name: name.trim(), table: guestTables[index] ?? '' }))
-              .filter((person) => person.name).map((person) => person.table),
             people: cleanNames,
           },
         }),
@@ -1074,7 +1119,6 @@ function AdminPage() {
           ? 'Le couple a été ajouté avec un lien partagé et deux réponses individuelles.'
           : `${cleanNames.length} invité(s) ajouté(s) avec leur(s) lien(s) RSVP individuel(s).`)
         setGuestNames([''])
-        setGuestTables([])
         setGuestGroupLabel('')
         setGuestTargetGroupId('')
         setGuestRsvpMode('SINGLE')
@@ -1139,6 +1183,10 @@ function AdminPage() {
     e.preventDefault()
     if (!current) return
     setError('')
+    if (!program.some((stage) => stage.requiresQr)) {
+      setError('Activez le contrôle QR pour au moins une cérémonie.')
+      return
+    }
     if (program.some((stage) => stage.mapsUrl && !googleMapsUrl(stage.mapsUrl))) {
       setError('Vérifiez les liens Google Maps du programme.')
       return
@@ -1478,6 +1526,7 @@ function AdminPage() {
               [CalendarDays, 'Événements'],
               [MailPlus, 'Invitations'],
               [UsersRound, 'Invités'],
+              [Bell, 'Notifications'],
               [ScanLine, 'Check-in'],
               [Settings, 'Paramètres'],
               ...(accountMeta?.isAdmin ? ([[UsersRound, 'Organisateurs']] as const) : []),
@@ -1497,6 +1546,7 @@ function AdminPage() {
             >
               <Icon size={18} />
               {label}
+              {label === 'Notifications' && unreadNotifications > 0 && <span className="rounded-full bg-[#f3dce1] px-2 py-0.5 text-xs font-bold text-[#7f1724]">{unreadNotifications}</span>}
             </button>
           ))}
         </nav>
@@ -1562,6 +1612,11 @@ function AdminPage() {
             </h1>
           </div>
           <div className="flex items-center gap-2">
+            <button type="button" aria-label="Voir les notifications" onClick={() => setSection('Notifications')}
+              className="relative rounded-xl border border-[#e9dfe1] bg-white p-2.5 text-[#9d1a27]">
+              <Bell size={18}/>
+              {unreadNotifications > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-[#9d1a27] px-1.5 text-[10px] font-bold text-white">{unreadNotifications}</span>}
+            </button>
             {accountMeta && !accountMeta.isAdmin && (
               <span className="hidden items-center gap-2 rounded-xl border border-[#e9dfe1] bg-white px-3 py-2 text-xs text-[#72686b] sm:inline-flex">
                 Quota : <b className="text-[#4a1018]">{events.length} / {accountMeta.maxEvents}</b>{' '}
@@ -1638,7 +1693,30 @@ function AdminPage() {
           </label>
         )}
 
-        {section === 'Aperçu du template' ? (
+        {section === 'Notifications' ? (
+          <section className="space-y-4 rounded-2xl border border-[#ede6e7] bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-semibold">Confirmations et arrivées</h2>
+                <p className="mt-1 text-sm text-[#7b6e71]">Activité de vos événements, actualisée toutes les 30 secondes.</p></div>
+              <button type="button" onClick={markNotificationsRead} className={softButton}>Tout marquer comme lu</button>
+            </div>
+            {notifications.length === 0 && <p className="py-8 text-center text-sm text-[#7b6e71]">Aucune activité enregistrée.</p>}
+            {notifications.map((item) => (
+              <button key={item.id} type="button" onClick={() => {
+                setSelected(item.eventId)
+                setSelectedPersonId(item.personId)
+                setSection('Détail invité')
+              }} className="flex w-full items-start gap-3 rounded-xl border border-[#ede6e7] p-4 text-left hover:bg-[#faf4f5]">
+                <span className="rounded-full bg-[#f5e8ea] p-2 text-[#9d1a27]"><Bell size={16}/></span>
+                <span className="min-w-0 flex-1"><b>{item.name}</b>
+                  <span className="block text-sm text-[#665258]">{item.title} · {item.eventName}</span>
+                  <time className="mt-1 block text-xs text-[#8f8386]" dateTime={item.date}>{new Date(item.date).toLocaleString('fr-FR')}</time>
+                </span>
+                {Date.parse(item.date) > notificationReadAt && <span className="mt-2 h-2 w-2 rounded-full bg-[#9d1a27]" aria-label="Non lu"/>}
+              </button>
+            ))}
+          </section>
+        ) : section === 'Aperçu du template' ? (
           <section className="space-y-5">
             <header className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1826,7 +1904,7 @@ function AdminPage() {
                         <button
                           type="button"
                           disabled={program.length === 1}
-                          onClick={() => setProgram(program.filter((x) => x.id !== stage.id))}
+                          onClick={() => removeProgramStage(stage.id)}
                           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-[#7b6e71] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-35"
                         >
                           <Trash2 size={13} /> Retirer
@@ -1952,6 +2030,10 @@ function AdminPage() {
 
                         <StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city}
                           onChange={(mapsUrl) => setProgram((stages) => stages.map((item) => item.id === stage.id ? { ...item, mapsUrl } : item))} />
+                        {renderStageAccess(stage)}
+                        <PhotoSlot title="Photo du thème (facultative)" value={stage.themeImage || ''}
+                          onChange={(value) => changeProgramStage(stage.id, 'themeImage', value)}
+                          onRemove={stage.themeImage ? () => changeProgramStage(stage.id, 'themeImage', '') : undefined} />
 
                         <label className="text-xs font-medium text-[#665258]">
                           Code vestimentaire
@@ -2094,7 +2176,6 @@ function AdminPage() {
                           disabled={members.length === 1}
                           onClick={() => {
                             setMembers(members.filter((_, i) => i !== index))
-                            setMemberTables((tables) => members.map((_, i) => tables[i] ?? '').filter((_, i) => i !== index))
                           }}
                           className="rounded-lg p-2 text-[#8f8386] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30"
                           aria-label={`Retirer la personne ${index + 1}`}
@@ -2102,12 +2183,6 @@ function AdminPage() {
                           <Trash2 size={15} />
                         </button>
                        </div>
-                       <label className="mt-2 block text-xs font-medium text-[#5e4348]">Table de cette personne
-                         <TableField value={memberTables[index] ?? ''} options={creationTableOptions}
-                           onChange={(value) => setMemberTables((tables) => members.map((_, i) => i === index ? value : tables[i] ?? ''))}
-                           className={`${field} mt-1`} />
-                       </label>
-                       <p className="mt-1 text-xs text-[#7b6e71]">Sélectionnez une table existante ou saisissez un nouveau nom ou numéro.</p>
                       </div>
                     ))}
                   </div>
@@ -2322,12 +2397,6 @@ function AdminPage() {
                       </div>
                     ))}
                   </div>
-                  {guestNames.map((name, index) => <label key={index} className="block text-xs font-medium text-[#5e4348]">Table de {name.trim() || `l’invité ${index + 1}`}
-                    <TableField value={guestTables[index] ?? ''} options={[...tableOptions, ...guestTables]}
-                      onChange={(value) => setGuestTables((tables) => guestNames.map((_, i) => i === index ? value : tables[i] ?? ''))}
-                      className={`${field} mt-1`}/>
-                  </label>)}
-                  <p className="text-xs text-[#7b6e71]">Choisissez une table existante ou saisissez son nom ou numéro.</p>
                   <div className="flex justify-end gap-2 pt-1">
                     <button type="button" onClick={() => setShowAddGuest(false)} className={softButton}>Annuler</button>
                     <button type="submit" disabled={guestBusy} className={button}>{guestBusy ? 'Ajout…' : 'Enregistrer et générer le lien'}</button>
@@ -2410,7 +2479,7 @@ function AdminPage() {
             </section>
           </section>
         ) : section === 'Modifier invitation' && current ? (
-          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>visibleTemplateSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>changeTemplateSetting(key,next))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>changeProgramStage(stage.id,key,e.target.value)} className={`${field} mt-1`}/></label>)}<button type="button" disabled={!validEventDate(stage.date)} onClick={()=>setCopySettings(settings=>({...settings,eventDateIso:stage.date,eventDate:formatEventDay(stage.date)}))} className="text-left text-xs font-semibold text-[#9d1a27] disabled:opacity-40">Utiliser cette date sur le faire-part</button><StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city} onChange={mapsUrl=>setProgram(stages=>stages.map(item=>item.id===stage.id?{...item,mapsUrl}:item))}/></div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
+          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>visibleTemplateSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>changeTemplateSetting(key,next))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>removeProgramStage(stage.id)} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>changeProgramStage(stage.id,key,e.target.value)} className={`${field} mt-1`}/></label>)}<button type="button" disabled={!validEventDate(stage.date)} onClick={()=>setCopySettings(settings=>({...settings,eventDateIso:stage.date,eventDate:formatEventDay(stage.date)}))} className="text-left text-xs font-semibold text-[#9d1a27] disabled:opacity-40">Utiliser cette date sur le faire-part</button>{renderStageAccess(stage)}<PhotoSlot title="Photo du thème (facultative)" value={stage.themeImage||''} onChange={value=>changeProgramStage(stage.id,'themeImage',value)} onRemove={stage.themeImage?()=>changeProgramStage(stage.id,'themeImage',''):undefined}/><StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city} onChange={mapsUrl=>setProgram(stages=>stages.map(item=>item.id===stage.id?{...item,mapsUrl}:item))}/></div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
         ) : section === 'Détail invité' && selectedPerson ? (
           <section className="space-y-5 rounded-2xl border border-[#ede6e7] bg-white p-5">
             <button type="button" onClick={() => openGuestList(guestFilter)} className="text-xs font-semibold text-[#8c2935]">← Retour aux invités</button>
@@ -2434,7 +2503,7 @@ function AdminPage() {
               ))}
               <div className="rounded-xl bg-[#faf6f6] p-4">
                 <p className="mb-2 text-xs text-[#7b6e71]">Table</p>
-                <TableEditor value={selectedPerson.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(selectedPerson.id, value)} />
+                {renderStageTables(selectedPerson)}
               </div>
             </div>
             {(current?.rsvpQuestions ?? []).map((question) => {
@@ -2575,12 +2644,6 @@ function AdminPage() {
                       </div>
                     ))}
                   </div>
-                  {guestNames.map((name, index) => <label key={index} className="block text-xs font-medium text-[#5e4348]">Table de {name.trim() || `l’invité ${index + 1}`}
-                    <TableField value={guestTables[index] ?? ''} options={[...tableOptions, ...guestTables]}
-                      onChange={(value) => setGuestTables((tables) => guestNames.map((_, i) => i === index ? value : tables[i] ?? ''))}
-                      className={`${field} mt-1`}/>
-                  </label>)}
-                  <p className="text-xs text-[#7b6e71]">Choisissez une table existante ou saisissez son nom ou numéro.</p>
                   <div className="flex justify-end gap-2 pt-1">
                     <button type="button" onClick={() => setShowAddGuest(false)} className={softButton}>Annuler</button>
                     <button type="submit" disabled={guestBusy} className={button}>{guestBusy ? 'Ajout…' : 'Enregistrer et générer le lien'}</button>
@@ -2615,7 +2678,7 @@ function AdminPage() {
                         <td>{p.response?.status === 'accepted' ? 'Confirmé' : p.response?.status === 'declined' ? 'A décliné' : 'En attente'}</td>
                         <td className="max-w-56 text-xs text-[#7b6e71]">{[p.response?.dietaryPreference, p.response?.drinkPreference, p.response?.allergies && `Allergie: ${p.response.allergies}`].filter(Boolean).join(' · ') || '—'}</td>
                         <td>{p.checkIn ? 'Oui' : '—'}</td>
-                        <td><TableEditor key={p.id + (p.table ?? '')} value={p.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(p.id, value)}/></td>
+                        <td>{renderStageTables(p)}</td>
                         <td className="py-2">
                           {inviteToken && showGroupLink ? (
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -2876,7 +2939,7 @@ function AdminPage() {
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#ede6e7] pt-3">
                         <span className="text-xs font-semibold text-[#665258]">Table</span>
-                        <TableEditor key={person.id + (person.table ?? '')} value={person.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(person.id, value)} />
+                        {renderStageTables(person)}
                       </div>
                     </article>
                   ))}
@@ -2969,6 +3032,9 @@ function AdminPage() {
           </>
         )}
 
+        {tablePerson && <StageTablesDialog name={tablePerson.name} stages={current?.program ?? []}
+          seats={tablePerson.seats ?? []} options={seatOptions} onClose={() => setTablePersonId('')}
+          onSave={(seats) => saveStageTables(tablePerson.id, seats)} />}
         {preview && (
           <div
             role="dialog"

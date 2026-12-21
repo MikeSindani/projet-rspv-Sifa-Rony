@@ -16,14 +16,14 @@ export const Route = createFileRoute('/api/invitations/$token')({
     handlers: {
       GET: async ({ params }) => {
         if (!/^[a-f0-9]{64}$/i.test(params.token)) return Response.json({ error: 'Invitation introuvable' }, { status: 404 })
-        const person = await prisma.invitedPerson.findUnique({ where: { tokenHash: hashToken(params.token) }, include: { group: { include: { event: true, invitation: true } }, response: true, checkIn: true } })
+        const person = await prisma.invitedPerson.findUnique({ where: { tokenHash: hashToken(params.token) }, include: { group: { include: { event: true, invitation: true } }, response: true, checkIn: true, seats: true, attendances: true } })
         if (!person) return Response.json({ error: 'Invitation introuvable' }, { status: 404 })
         if (!person.group.event.isActive) return Response.json({ error: 'Cet événement est temporairement désactivé.' }, { status: 403 })
         const program = await prisma.eventStage.findMany({ where: { eventId: person.group.eventId }, orderBy: { position: 'asc' } })
         const couplePeople = person.group.rsvpMode === 'COUPLE'
           ? await prisma.invitedPerson.findMany({
               where: { groupId: person.groupId },
-              include: { response: true, checkIn: true },
+              include: { response: true, checkIn: true, seats: true, attendances: true },
             })
           : null
         return Response.json({
@@ -41,6 +41,8 @@ export const Route = createFileRoute('/api/invitations/$token')({
             id: person.id,
             name: person.name,
             table: person.table,
+            seats: person.seats.map(({ stageId, label }) => ({ stageId, label })),
+            attendedStageIds: person.attendances.map(({ stageId }) => stageId),
             response: person.response && {
               ...person.response,
               attendingEvents: JSON.parse(person.response.attendingEvents),
@@ -54,6 +56,8 @@ export const Route = createFileRoute('/api/invitations/$token')({
               id: member.id,
               name: member.name,
               table: member.table,
+              seats: member.seats.map(({ stageId, label }) => ({ stageId, label })),
+              attendedStageIds: member.attendances.map(({ stageId }) => stageId),
               ticketToken: member.inviteToken,
               checkedIn: Boolean(member.checkIn),
               checkedInAt: member.checkIn?.scannedAt ?? null,

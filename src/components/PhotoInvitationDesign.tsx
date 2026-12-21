@@ -3,6 +3,7 @@ import { ArrowRight, CalendarDays, Check, Clock3, Expand, MapPin, X } from 'luci
 import type { SifaRonyStage } from './SifaRonyTemplate'
 import { invitationColor } from '../lib/invitation-color'
 import { eventDateIso, eventPrimaryStage, formatEventDay } from '../lib/event-date'
+import { stageLocation } from '../lib/stage-location'
 
 function PhotoZoom({ src, alt, className, imageClassName }: {
   src: string
@@ -37,7 +38,8 @@ export function PhotoInvitationHero({
   const names = settings.coupleNames || settings.eventTitle || 'Les mariés'
   const mainStage = eventPrimaryStage(settings, program)
   const date = formatEventDay(eventDateIso(settings, program)) || 'Date à préciser'
-  const venue = mainStage?.venue || settings.ceremonyVenue || settings.city || 'Lieu à préciser'
+  const location = stageLocation(mainStage)
+  const venue = location.venue || settings.ceremonyVenue || settings.city || 'Lieu à préciser'
   const time = mainStage?.startTime || settings.ceremonyTime
   const accent = invitationColor(settings.accentColor)
 
@@ -66,7 +68,7 @@ export function PhotoInvitationHero({
           <div className="relative mt-6 space-y-3 border-t pt-5 text-sm text-[#51443d]" style={{ borderColor: `color-mix(in srgb, ${accent} 22%, transparent)` }}>
             <p className="flex items-start gap-3"><CalendarDays size={18} className="mt-0.5 shrink-0" style={{ color: accent }}/><span className="capitalize">{date}</span></p>
             {time && <p className="flex items-start gap-3"><Clock3 size={18} className="mt-0.5 shrink-0" style={{ color: accent }}/>{time}</p>}
-            <p className="flex items-start gap-3"><MapPin size={18} className="mt-0.5 shrink-0" style={{ color: accent }}/><span>{[venue, settings.city].filter(Boolean).join(' · ')}</span></p>
+            <p className="flex items-start gap-3"><MapPin size={18} className="mt-0.5 shrink-0" style={{ color: accent }}/><span>{[venue, location.address, settings.city].filter(Boolean).join(' · ')}</span></p>
           </div>
           {guestName && (
             <div className="relative mt-6 rounded-2xl p-4 text-center" style={{ background: `color-mix(in srgb, ${accent} 8%, #fffaf1)` }}>

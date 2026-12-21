@@ -9,6 +9,8 @@ export const Route = createFileRoute('/i/$token')({ component: PersonalInvite })
 
 type ProgramStage = {
   id: string
+  requiresQr?: boolean
+  usesTables?: boolean
   kind: string
   title: string
   date: string
@@ -35,6 +37,8 @@ type InvitePerson = {
   id: string
   name: string
   table?: string | null
+  seats?: { stageId: string; label: string }[]
+  attendedStageIds?: string[]
   checkedIn?: boolean
   checkedInAt?: string | null
   ticketToken?: string | null
@@ -74,6 +78,8 @@ function PersonalInvite() {
   const activePerson =
     invite?.people?.find((person) => person.id === activePersonId) ?? invite?.person
   const activeToken = activePerson?.ticketToken ?? token
+  const remainingQrStages = invite?.event.program.filter((stage) =>
+    stage.requiresQr && !activePerson?.attendedStageIds?.includes(stage.id)) ?? []
 
   useEffect(() => {
     fetch(`/api/invitations/${token}`)
@@ -122,11 +128,11 @@ function PersonalInvite() {
           ...current,
           invitation: { ...current.invitation, table: latest.invitation.table },
           person: current.person.id === latest.person.id
-            ? { ...current.person, table: latest.person.table, checkedIn: latest.person.checkedIn, checkedInAt: latest.person.checkedInAt }
+            ? { ...current.person, table: latest.person.table, seats: latest.person.seats, attendedStageIds: latest.person.attendedStageIds, checkedIn: latest.person.checkedIn, checkedInAt: latest.person.checkedInAt }
             : current.person,
           people: current.people?.map((person) => {
             const updated = latest.people?.find((item) => item.id === person.id)
-            return updated ? { ...person, table: updated.table, checkedIn: updated.checkedIn, checkedInAt: updated.checkedInAt } : person
+            return updated ? { ...person, table: updated.table, seats: updated.seats, attendedStageIds: updated.attendedStageIds, checkedIn: updated.checkedIn, checkedInAt: updated.checkedInAt } : person
           }),
         } : current)
       } catch {
@@ -258,7 +264,10 @@ function PersonalInvite() {
         <InvitationTemplateRenderer
           template={invite.event.template}
           settings={invite.event.settings}
-          program={invite.event.program}
+          program={invite.event.program.map((stage) => ({
+            ...stage,
+            table: activePerson?.seats?.find((seat) => seat.stageId === stage.id)?.label,
+          }))}
           guestName={invite.people?.map((person) => person.name).join(' & ') ?? invite.person.name}
           invitationNumber={invite.invitation.number}
           invitationLabel={invite.invitation.label}
@@ -577,10 +586,11 @@ function PersonalInvite() {
                     </>
                   )}
 
-                  {qr && !activePerson?.checkedIn && activePerson?.response?.status === 'accepted' && (
+                  {qr && remainingQrStages.length > 0 && activePerson?.response?.status === 'accepted' && (
                     <div className="mx-auto max-w-xl rounded-2xl border border-[var(--invite-accent)]/25 bg-white/80 p-4 sm:p-6">
                       <p className="font-semibold">Votre billet personnel</p>
-                      <p className="mt-1 text-sm text-[#6a6054]">Présentez ce QR code à l’accueil.</p>
+                      <p className="mt-1 text-sm text-[#6a6054]">Présentez ce QR code à l’accueil des cérémonies concernées.</p>
+                      <p className="mt-1 text-xs text-[#6a6054]">{remainingQrStages.map((stage) => stage.title).join(' · ')}</p>
                       <img src={qr} alt="QR code personnel" className="mx-auto mt-3 h-56 w-56 max-w-full" />
                       <p className="mt-2 text-sm text-[#6a6054]">
                         {activePerson.name} · {invite.invitation.number}
@@ -622,7 +632,8 @@ function PersonalInvite() {
                     <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center text-emerald-900">
                       <p className="text-lg font-semibold">Bienvenue, {activePerson.name} !</p>
                       <p className="mt-1 text-sm">Déjà sur place · Entrée confirmée</p>
-                      {activePerson.table && <p className="mt-2 font-semibold">Table {activePerson.table}</p>}
+                      {invite.event.program.filter((stage) => activePerson.attendedStageIds?.includes(stage.id)).map((stage) =>
+                        <p key={stage.id} className="mt-2 text-sm">{stage.title}{activePerson.seats?.find((seat) => seat.stageId === stage.id) ? ` · ${activePerson.seats.find((seat) => seat.stageId === stage.id)?.label}` : ''}</p>)}
                     </div>
                   )}
                 </section>

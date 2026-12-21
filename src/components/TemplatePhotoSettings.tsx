@@ -33,7 +33,7 @@ async function photoFromFile(file: File) {
   }
 }
 
-function PhotoSlot({ title, value, onChange, onRemove }: {
+export function PhotoSlot({ title, value, onChange, onRemove }: {
   title: string
   value: string
   onChange: (value: string) => void

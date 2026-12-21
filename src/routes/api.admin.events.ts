@@ -3,6 +3,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { getAuthenticatedUser } from '../lib/server/admin-auth'
 import { prisma } from '../lib/server/db'
 import { googleMapsUrl } from '../lib/maps-location'
+import { stageThemeImage } from '../lib/stage-theme'
 import { invitationTemplates, sanitizeTemplateSettings } from '../lib/templates'
 import {
   parseCustomAnswers,
@@ -10,7 +11,18 @@ import {
   sanitizeRsvpQuestions,
 } from '../lib/rsvp-questions'
 
-type StageInput = { id?: string; kind: string; title: string; description?: string; date: string; startTime: string; endTime?: string; venue: string; address?: string; mapsUrl?: string; dressCode?: string; decor?: string }
+type StageInput = { id?: string; kind: string; title: string; description?: string; date: string; startTime: string; endTime?: string; venue: string; address?: string; mapsUrl?: string; themeImage?: string; requiresQr?: boolean; usesTables?: boolean; dressCode?: string; decor?: string }
+
+function validQrSelection(stages: StageInput[]) {
+  return stages.length > 0 && (!stages.some((stage) => typeof stage.requiresQr === 'boolean') || stages.some((stage) => stage.requiresQr === true))
+}
+
+function stagePolicy(stage: StageInput, position: number, stages: StageInput[]) {
+  return {
+    requiresQr: stage.requiresQr ?? (!stages.some((item) => typeof item.requiresQr === 'boolean') && position === 0),
+    usesTables: stage.usesTables === true,
+  }
+}
 type RsvpMode = 'SINGLE' | 'COUPLE' | 'INDIVIDUAL'
 type GuestLink = { name: string; number: string; url: string }
 const cleanTable = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 40) || null : null
@@ -62,7 +74,7 @@ export const Route = createFileRoute('/api/admin/events')({
       const user = await getAuthenticatedUser(request)
       if (!user) return Response.json({ error: 'Connexion requise' }, { status: 401 })
       const [events, adminCount] = await Promise.all([
-        prisma.event.findMany({ where: { ownerId: user.id }, include: { program: { orderBy: { position: 'asc' } }, groups: { include: { people: { include: { response: true, checkIn: true } } } }, invitations: { orderBy: { createdAt: 'asc' }, include: { groups: { include: { people: { include: { response: true, checkIn: true } } } } } } } }),
+        prisma.event.findMany({ where: { ownerId: user.id }, include: { program: { orderBy: { position: 'asc' } }, groups: { include: { people: { include: { response: true, checkIn: true, attendances: true, seats: true } } } }, invitations: { orderBy: { createdAt: 'asc' }, include: { groups: { include: { people: { include: { response: true, checkIn: true, attendances: true, seats: true } } } } } } } }),
         prisma.user.count({ where: { role: 'ADMIN' } }),
       ])
       return Response.json({
@@ -99,6 +111,7 @@ export const Route = createFileRoute('/api/admin/events')({
         groupId?: string
         personId?: string
         table?: string
+        stageTables?: Array<{ stageId: string; label: string }>
         eventId?: string
         eventActive?: boolean
         invitationId?: string
@@ -123,6 +136,29 @@ export const Route = createFileRoute('/api/admin/events')({
         }
       }
       try { data = await request.json() } catch { return Response.json({ error: 'JSON invalide' }, { status: 400 }) }
+      if (data.personId && Array.isArray(data.stageTables)) {
+        const person = await prisma.invitedPerson.findFirst({
+          where: { id: data.personId, group: { event: { ownerId: user.id } } },
+          include: { group: true },
+        })
+        if (!person) return Response.json({ error: 'Invité introuvable' }, { status: 404 })
+        const stages = await prisma.eventStage.findMany({ where: { eventId: person.group.eventId, usesTables: true }, select: { id: true } })
+        if (data.stageTables.some((seat) => !seat || typeof seat.label !== 'string' || !stages.some((stage) => stage.id === seat.stageId))) {
+          return Response.json({ error: 'Une cérémonie ne dispose pas de tables.' }, { status: 400 })
+        }
+        const seats = data.stageTables
+        await prisma.$transaction(async (tx) => {
+          for (const seat of seats) {
+            const label = seat.label.trim().slice(0, 40)
+            if (label) await tx.stageSeat.upsert({
+              where: { personId_stageId: { personId: person.id, stageId: seat.stageId } },
+              create: { personId: person.id, stageId: seat.stageId, label }, update: { label },
+            })
+            else await tx.stageSeat.deleteMany({ where: { personId: person.id, stageId: seat.stageId } })
+          }
+        })
+        return Response.json({ ok: true })
+      }
       if (data.eventId && typeof data.eventActive === 'boolean') {
         const event = await prisma.event.findFirst({ where: { id: data.eventId, ownerId: user.id } })
         if (!event) return Response.json({ error: 'Événement introuvable' }, { status: 404 })
@@ -241,6 +277,7 @@ export const Route = createFileRoute('/api/admin/events')({
         }
       }
       if (data.eventId) {
+        if (data.program && !validQrSelection(data.program)) return Response.json({ error: 'Activez le contrôle QR pour au moins une cérémonie.' }, { status: 400 })
         const event = await prisma.event.findFirst({ where: { id: data.eventId, ownerId: user.id } })
         if (!event) return Response.json({ error: 'Événement introuvable' }, { status: 404 })
         if (data.invitationId) {
@@ -260,9 +297,9 @@ export const Route = createFileRoute('/api/admin/events')({
             const retainedIds = new Set(data.program.map((stage) => stage.id).filter((id): id is string => Boolean(id)))
             await tx.eventStage.deleteMany({ where: { eventId: event.id, id: { notIn: [...retainedIds] } } })
             for (const [position, stage] of data.program.entries()) {
-              const values = { kind: stage.kind.slice(0, 30), title: stage.title.trim().slice(0, 100), description: stage.description?.slice(0, 500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0, 10) ?? '', venue: stage.venue.trim().slice(0, 160), address: stage.address?.slice(0, 250) ?? '', mapsUrl: googleMapsUrl(stage.mapsUrl), dressCode: stage.dressCode?.slice(0, 120) ?? '', decor: stage.decor?.slice(0, 250) ?? '', position }
+              const values = { kind: stage.kind.slice(0, 30), title: stage.title.trim().slice(0, 100), description: stage.description?.slice(0, 500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0, 10) ?? '', venue: stage.venue.trim().slice(0, 160), address: stage.address?.slice(0, 250) ?? '', mapsUrl: googleMapsUrl(stage.mapsUrl), themeImage: stageThemeImage(stage.themeImage), ...stagePolicy(stage, position, data.program!), dressCode: stage.dressCode?.slice(0, 120) ?? '', decor: stage.decor?.slice(0, 250) ?? '', position }
               if (stage.id && oldStages.some((old) => old.id === stage.id)) await tx.eventStage.update({ where: { id: stage.id }, data: values })
-              else await tx.eventStage.create({ data: { ...values, eventId: event.id } })
+              else await tx.eventStage.create({ data: { ...values, eventId: event.id, ...(stage.id ? { id: stage.id } : {}) } })
             }
           }
         })
@@ -382,6 +419,7 @@ export const Route = createFileRoute('/api/admin/events')({
           return Response.json({ ok: true, invitationId: invitation.id, links }, { status: 201 })
         } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'Création impossible' }, { status: 400 }) }
       }
+      if (Array.isArray(data.program) && !validQrSelection(data.program)) return Response.json({ error: 'Activez le contrôle QR pour au moins une cérémonie.' }, { status: 400 })
       if (!data.name?.trim() || !data.slug?.match(/^[a-z0-9-]{3,60}$/) || !Array.isArray(data.groups) || !data.groups.length || !Array.isArray(data.program) || data.program.length < 1 || data.program.length > 50) return Response.json({ error: 'Nom d’événement, adresse, programme (1 à 50 étapes) et groupes requis' }, { status: 400 })
       if (data.program.some((stage) => !stage.title?.trim() || !stage.date || !stage.startTime || !stage.venue?.trim())) return Response.json({ error: 'Chaque étape doit avoir un nom, une date, une heure de début et un lieu' }, { status: 400 })
       const selectedTemplate = invitationTemplates.find((template) => template.slug === data.template) ?? invitationTemplates[0]
@@ -409,7 +447,7 @@ export const Route = createFileRoute('/api/admin/events')({
         const createdRecords = await prisma.$transaction(async (tx) => {
           const event = await tx.event.create({ data: {
             name: data.name!.trim().slice(0, 120), slug: data.slug!, eventType: 'wedding', ownerId: user.id, template: selectedTemplate.slug, settings: JSON.stringify({ ...selectedTemplate.settings, ...settings }), rsvpQuestions,
-            program: { create: data.program!.map((stage, position) => ({ kind: stage.kind.slice(0,30), title: stage.title.trim().slice(0,100), description: stage.description?.slice(0,500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0,10) ?? '', venue: stage.venue.trim().slice(0,160), address: stage.address?.slice(0,250) ?? '', mapsUrl: googleMapsUrl(stage.mapsUrl), dressCode: stage.dressCode?.slice(0,120) ?? '', decor: stage.decor?.slice(0,250) ?? '', position })) },
+            program: { create: data.program!.map((stage, position) => ({ kind: stage.kind.slice(0,30), title: stage.title.trim().slice(0,100), description: stage.description?.slice(0,500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0,10) ?? '', venue: stage.venue.trim().slice(0,160), address: stage.address?.slice(0,250) ?? '', mapsUrl: googleMapsUrl(stage.mapsUrl), themeImage: stageThemeImage(stage.themeImage), ...stagePolicy(stage, position, data.program!), dressCode: stage.dressCode?.slice(0,120) ?? '', decor: stage.decor?.slice(0,250) ?? '', position })) },
           } })
           const invitation = await tx.invitation.create({ data: { name: 'Invitation principale', template: selectedTemplate.slug, settings: JSON.stringify({ ...selectedTemplate.settings, ...settings }), eventId: event.id } })
           for (const { group, people, rsvpMode } of personRecords) await tx.invitationGroup.create({ data: { number: group.number.trim().slice(0,40), label: group.label.trim().slice(0,120), table: group.table?.slice(0,40), rsvpMode, maxGuests: people.length, eventId: event.id, invitationId: invitation.id, people: { create: people } } })

@@ -13,6 +13,10 @@ export type InvitationStageView = {
   venue: string
   address?: string
   mapsUrl?: string
+  themeImage?: string
+  requiresQr?: boolean
+  usesTables?: boolean
+  table?: string
   dressCode?: string
   decor?: string
   description?: string
