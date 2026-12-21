@@ -22,6 +22,7 @@ import {
 import { FloatingPetals } from '../components/FloatingPetals'
 import { DEFAULT_INVITATION_COLOR, invitationColor } from '../lib/invitation-color'
 import { PhotoInvitationHero, PhotoInvitationGallery } from './PhotoInvitationDesign'
+import { googleMapsUrl, mapsSearchUrl } from '../lib/maps-location'
 
 export type SifaRonyStage = {
   id?: string
@@ -32,6 +33,7 @@ export type SifaRonyStage = {
   endTime?: string
   venue: string
   address?: string
+  mapsUrl?: string
   dressCode?: string
   decor?: string
   description?: string
@@ -731,7 +733,7 @@ function InvitationPage({
           </div>
         </section>
       ) : (
-        <RsvpSection />
+        <RsvpSection program={program} settings={settings} />
       ))}
       <WeddingFooter settings={settings} program={program} />
     </div>
@@ -775,10 +777,11 @@ function HeroCard({
   const dateParts = eventDateIso
     ? [eventDateIso.slice(8, 10), eventDateIso.slice(5, 7), eventDateIso.slice(2, 4)]
     : ['—', '—', '—']
-  const reception = program.find((stage) => stage.kind === 'reception') ?? primaryEventStage(program)
-  const displayTime = settings.receptionTime || reception?.startTime || 'Heure à préciser'
-  const displayVenue = settings.receptionVenue || reception?.venue || 'Lieu à préciser'
-  const displayAddress = reception?.address || cityDisplay
+  const reception = program.find((stage) => stage.kind === 'reception')
+  const featuredStage = reception ?? mainStage
+  const displayTime = featuredStage?.startTime || settings.ceremonyTime || 'Heure à préciser'
+  const displayVenue = featuredStage?.venue || settings.ceremonyVenue || 'Lieu à préciser'
+  const displayAddress = featuredStage?.address || cityDisplay
   return (
     <section className="mx-auto max-w-3xl px-4 pb-10">
       <div
@@ -1103,7 +1106,7 @@ function ReceptionSection({
           className="mt-2 font-serif font-light uppercase text-[#231f20]"
           style={{ fontSize: 'clamp(1.6rem,5vw,2.4rem)', letterSpacing: '0.12em' }}
         >
-          {settings.eventDate || (mainDate ? formatEventDate(mainDate) : 'Date à préciser')}
+          {mainDate ? (settings.eventDateIso === mainDate && settings.eventDate ? settings.eventDate : formatEventDate(mainDate)) : settings.eventDate || 'Date à préciser'}
         </h2>
         <div className="mx-auto mt-4 flex items-center justify-center gap-3">
           <div className="h-px w-16 bg-gradient-to-r from-transparent to-[var(--invite-accent)]/50" />
@@ -1160,7 +1163,7 @@ function ReceptionSection({
                 city={settings.city}
                 themeBadge={stage.dressCode ? `Tenue : ${stage.dressCode}` : undefined}
                 note={[stage.decor, stage.description].filter(Boolean).join(' · ')}
-                mapsUrl={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([stage.venue, stage.address, settings.city].filter(Boolean).join(' '))}`}
+                mapsUrl={googleMapsUrl(stage.mapsUrl) || mapsSearchUrl(stage.venue, stage.address, settings.city)}
                 cardStyle={cardStyle}
                 accentColor={invitationColor(settings.accentColor)}
               />
@@ -1370,11 +1373,11 @@ function TimelineCard({
 /* ─────────────────────────────────────────────────────────────────────────── */
 /* RSVP                                                                         */
 /* ─────────────────────────────────────────────────────────────────────────── */
-function RsvpSection() {
+function RsvpSection({ program, settings }: { program: SifaRonyStage[]; settings: Record<string, string> }) {
   const [name, setName]           = useState('')
   const [phone, setPhone]         = useState('')
   const [attending, setAttending] = useState<'yes' | 'no'>('yes')
-  const [events, setEvents]       = useState({ civil: true, ceremony: true, dinner: true })
+  const [events, setEvents]       = useState<Record<string, boolean>>({})
   const [guests, setGuests]       = useState(1)
   const [guestNames, setGuestNames] = useState('')
   const [msg, setMsg]             = useState('')
@@ -1390,16 +1393,14 @@ function RsvpSection() {
   }
 
   const buildWA = () => {
-    let t = `*RSVP Mariage Sifa & Rony*\n\n`
+    let t = `*RSVP ${settings.eventTitle || settings.coupleNames || 'Événement'}*\n\n`
     t += `👤 *Nom :* ${name}\n📱 *Tél :* ${phone}\n`
     t += `💌 *Réponse :* ${attending === 'yes' ? '✅ Présent(e) avec joie !' : '❌ Absent(e) avec regrets'}\n`
     if (attending === 'yes') {
       t += `👥 *Invités :* ${guests} personne(s)${guestNames ? ` (${guestNames})` : ''}\n`
-      const ev = [
-        events.civil && 'Mariage civil 24/12 (11h00)',
-        events.ceremony && 'Cérémonie église 26/12 (15h00)',
-        events.dinner && 'Soirée 26/12 (19h30)',
-      ].filter(Boolean).join(' + ')
+      const ev = program.filter((stage, index) => events[stage.id ?? String(index)] !== false)
+        .map((stage) => [stage.title, stage.date && formatEventDate(stage.date), stage.startTime, stage.venue].filter(Boolean).join(' · '))
+        .join(' + ')
       t += `📍 *Étapes :* ${ev}\n`
     }
     if (msg) t += `💬 *Message :* "${msg}"\n`
@@ -1424,7 +1425,7 @@ function RsvpSection() {
             letterSpacing: '0.28em',
           }}
         >
-          Réponse souhaitée avant le 30 Nov 2026
+          {settings.rsvpDeadline ? `Réponse souhaitée avant le ${settings.rsvpDeadline}` : 'Confirmation de présence'}
         </span>
         <h2
           className="mt-3 font-serif font-light text-[#231f20]"
@@ -1528,19 +1529,19 @@ function RsvpSection() {
               <>
                 <RField label="Présence aux étapes :">
                   <div className="space-y-2">
-                    {[
-                      { key: 'civil',    label: 'Jeudi 24 Déc. 11h00 — Mariage Civil (N° 53, Avenue Lubilanshi, coin Okito)' },
-                      { key: 'ceremony', label: "Samedi 26 Déc. 15h00 — Cérémonie à l'Église Paroisse Saint Laurent" },
-                      { key: 'dinner',   label: 'Samedi 26 Déc. 19h30 — Dîner & Soirée au 20 avenue LOFOI' },
-                    ].map(({ key, label }) => (
+                    {program.map((stage, index) => {
+                      const key = stage.id ?? String(index)
+                      const label = [stage.date && formatEventDate(stage.date), stage.startTime, stage.title, stage.venue].filter(Boolean).join(' · ')
+                      return (
                       <label key={key} className="flex items-center gap-3 cursor-pointer">
                         <input type="checkbox"
-                          checked={events[key as keyof typeof events]}
+                          checked={events[key] !== false}
                           onChange={(e) => setEvents((ev) => ({ ...ev, [key]: e.target.checked }))}
                           className="h-4 w-4 rounded" />
                         <span className="font-serif text-sm text-[#231f20]">{label}</span>
                       </label>
-                    ))}
+                      )
+                    })}
                   </div>
                 </RField>
 
@@ -1626,7 +1627,9 @@ function WeddingFooter({
 }) {
   const coupleNames = settings.coupleNames || settings.eventTitle || 'Sifa & Rony'
   const primaryDate = primaryEventStage(program)?.date
-  const eventDate = settings.eventDate || (primaryDate ? formatEventDate(primaryDate) : 'Samedi 26 Décembre 2026')
+  const eventDate = primaryDate
+    ? (settings.eventDateIso === primaryDate && settings.eventDate ? settings.eventDate : formatEventDate(primaryDate))
+    : settings.eventDate || 'Date à préciser'
   const location = settings.city || 'Lubumbashi'
 
   return (

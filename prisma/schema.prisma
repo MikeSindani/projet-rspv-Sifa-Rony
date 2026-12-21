@@ -110,6 +110,7 @@ model EventStage {
   endTime     String   @default("")
   venue       String
   address     String   @default("")
+  mapsUrl     String   @default("")
   dressCode   String   @default("")
   decor       String   @default("")
   position    Int      @default(0)

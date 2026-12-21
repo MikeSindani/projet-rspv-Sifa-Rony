@@ -34,6 +34,8 @@ import {
 } from 'lucide-react'
 import { invitationTemplates, type InvitationTemplate } from '../lib/templates'
 import { InvitationTemplateRenderer } from '../components/InvitationTemplateRenderer'
+import { StageMapsField } from '../components/StageMapsField'
+import { googleMapsUrl } from '../lib/maps-location'
 import { isPhotoSetting, TemplatePhotoSettings } from '../components/TemplatePhotoSettings'
 import QRCode from 'qrcode'
 import { RsvpQuestionBuilder } from '../components/RsvpQuestionBuilder'
@@ -108,6 +110,7 @@ type ProgramStage = {
   endTime: string
   venue: string
   address: string
+  mapsUrl?: string
   dressCode: string
   decor: string
 }
@@ -170,7 +173,7 @@ const settingLabels: Record<string, string> = {
   coupleNames: 'Noms des mariés',
   eventTitle: 'Titre du faire-part',
   eventDate: 'Date affichée',
-  eventDateIso: 'Date de référence',
+  eventDateIso: 'Date de la cérémonie principale',
   city: 'Ville',
   ceremonyVenue: 'Lieu de cérémonie',
   ceremonyTime: 'Heure de cérémonie',
@@ -591,6 +594,59 @@ function AdminPage() {
     setCopySettings((currentSettings) => settingsForTemplate(selectedTemplate, currentSettings))
   }
 
+  function primaryStageIndex(stages: ProgramStage[]) {
+    const religious = stages.findIndex((stage) => stage.kind === 'religious')
+    return religious >= 0 ? religious : 0
+  }
+
+  function syncProgramSettings(settings: Record<string, string>, stages: ProgramStage[]) {
+    const stage = stages[primaryStageIndex(stages)]
+    if (!stage) return settings
+    const reception = stages.find((item) => item.kind === 'reception')
+    const date = stage.date && !Number.isNaN(new Date(`${stage.date}T12:00:00`).getTime())
+      ? new Date(`${stage.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      : ''
+    return {
+      ...settings,
+      eventDateIso: stage.date || '',
+      eventDate: settings.eventDateIso === stage.date && settings.eventDate ? settings.eventDate : date,
+      ceremonyVenue: stage.venue || '',
+      ceremonyTime: stage.startTime ? stage.startTime.replace(':', 'h') : '',
+      ...(reception ? { receptionVenue: reception.venue, receptionTime: reception.startTime.replace(':', 'h') } : {}),
+    }
+  }
+
+  function changeTemplateSetting(key: string, value: string) {
+    setCopySettings((settings) => ({ ...settings, [key]: value }))
+    if (key === 'receptionVenue' || key === 'receptionTime') {
+      const next = key === 'receptionTime' ? value.replace(/h/i, ':') : value
+        setProgram((stages) => stages.map((stage) => stage.kind === 'reception'
+        ? { ...stage, [key === 'receptionVenue' ? 'venue' : 'startTime']: next, ...(key === 'receptionVenue' ? { mapsUrl: '' } : {}) } : stage))
+      return
+    }
+    const stageKey = key === 'eventDateIso' ? 'date' : key === 'ceremonyVenue' ? 'venue' : key === 'ceremonyTime' ? 'startTime' : null
+    if (stageKey) {
+      const next = stageKey === 'startTime' ? value.replace(/h/i, ':') : value
+      setProgram((stages) => stages.map((stage, index) => index === primaryStageIndex(stages)
+        ? { ...stage, [stageKey]: next, ...(stageKey === 'venue' ? { mapsUrl: '' } : {}) } : stage))
+      if (key === 'eventDateIso') {
+        setCopySettings((settings) => syncProgramSettings(settings, stagesWithDate(program, value)))
+      }
+    }
+  }
+
+  function visibleTemplateSetting(key: string) {
+    if (key === 'eventDate') return false
+    if (section === 'Créer une invitation' && creatingForEvent &&
+      ['eventDateIso', 'ceremonyVenue', 'ceremonyTime', 'receptionVenue', 'receptionTime'].includes(key)) return false
+    if (['receptionVenue', 'receptionTime'].includes(key) && !program.some((stage) => stage.kind === 'reception')) return false
+    return template !== 'sifa-rony-photo' || !isPhotoSetting(key)
+  }
+
+  function stagesWithDate(stages: ProgramStage[], date: string) {
+    return stages.map((stage, index) => index === primaryStageIndex(stages) ? { ...stage, date } : stage)
+  }
+
   function openTemplatePreview(slug: string) {
     const selectedTemplate = invitationTemplates.find((item) => item.slug === slug)
     if (!selectedTemplate) {
@@ -674,19 +730,23 @@ function AdminPage() {
       const selectedTemplate = invitationTemplates.find(
         (item) => item.slug === (currentInvitation?.template ?? current.template),
       ) ?? invitationTemplates[0]
-      setCopySettings({
+      setCopySettings(syncProgramSettings({
         ...selectedTemplate.settings,
         ...(currentInvitation?.settings ?? current.settings),
-      })
+      }, current.program))
       setProgram(current.program)
       setRsvpQuestions(current.rsvpQuestions ?? [])
     }
   }, [current?.id, currentInvitation?.id])
 
   useEffect(() => {
+    setCopySettings((settings) => syncProgramSettings(settings, program))
+  }, [program])
+
+  useEffect(() => {
     if (section === 'Créer une invitation' && creatingForEvent && current?.id === creatingForEvent) {
       setTemplate(current.template)
-      setCopySettings({ ...current.settings })
+      setCopySettings(syncProgramSettings({ ...current.settings }, current.program))
     }
   }, [section, creatingForEvent])
 
@@ -774,6 +834,10 @@ function AdminPage() {
   async function create(e: FormEvent) {
     e.preventDefault()
     setError('')
+    if (program.some((stage) => stage.mapsUrl && !googleMapsUrl(stage.mapsUrl))) {
+      setError('Vérifiez les liens Google Maps du programme.')
+      return
+    }
     const count = members.filter((name) => name.trim()).length
     if ((rsvpMode === 'SINGLE' && count !== 1) || (rsvpMode === 'INDIVIDUAL' && count < 2)) {
       setError(rsvpMode === 'SINGLE' ? 'Une invitation célibataire contient une seule personne.' : 'Un groupe doit contenir au moins deux personnes.')
@@ -1063,6 +1127,10 @@ function AdminPage() {
     e.preventDefault()
     if (!current) return
     setError('')
+    if (program.some((stage) => stage.mapsUrl && !googleMapsUrl(stage.mapsUrl))) {
+      setError('Vérifiez les liens Google Maps du programme.')
+      return
+    }
     const r = await fetch('/api/admin/events', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -1097,6 +1165,7 @@ function AdminPage() {
       openGuestList()
       return
     }
+    if (label === 'Vue générale') setQuery('')
     setSection(label)
   }
 
@@ -1674,10 +1743,10 @@ function AdminPage() {
                       <TemplatePhotoSettings key={template} settings={copySettings}
                         onChange={(key, value) => setCopySettings((current) => ({ ...current, [key]: value }))}/>
                     </div>}
-                    {Object.entries(copySettings).filter(([key]) => template !== 'sifa-rony-photo' || !isPhotoSetting(key)).map(([key, value]) => (
+                    {Object.entries(copySettings).filter(([key]) => visibleTemplateSetting(key)).map(([key, value]) => (
                       <label key={key} className={`text-sm font-medium text-[#5e4348] ${key === 'welcomeText' || key === 'coverImageUrl' ? 'sm:col-span-2 xl:col-span-1' : ''}`}>
                         {settingLabels[key] ?? key}
-                        {renderSettingInput(key, value, (nextValue) => setCopySettings({ ...copySettings, [key]: nextValue }))}
+                        {renderSettingInput(key, value, (nextValue) => changeTemplateSetting(key, nextValue))}
                       </label>
                     ))}
                   </div>
@@ -1845,7 +1914,7 @@ function AdminPage() {
                             onChange={(e) =>
                               setProgram(
                                 program.map((x) =>
-                                  x.id === stage.id ? { ...x, venue: e.target.value } : x,
+                                  x.id === stage.id ? { ...x, venue: e.target.value, mapsUrl: '' } : x,
                                 ),
                               )
                             }
@@ -1861,7 +1930,7 @@ function AdminPage() {
                             onChange={(e) =>
                               setProgram(
                                 program.map((x) =>
-                                  x.id === stage.id ? { ...x, address: e.target.value } : x,
+                                  x.id === stage.id ? { ...x, address: e.target.value, mapsUrl: '' } : x,
                                 ),
                               )
                             }
@@ -1869,6 +1938,9 @@ function AdminPage() {
                             placeholder="Adresse complète"
                           />
                         </label>
+
+                        <StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city}
+                          onChange={(mapsUrl) => setProgram((stages) => stages.map((item) => item.id === stage.id ? { ...item, mapsUrl } : item))} />
 
                         <label className="text-xs font-medium text-[#665258]">
                           Code vestimentaire
@@ -2327,7 +2399,7 @@ function AdminPage() {
             </section>
           </section>
         ) : section === 'Modifier invitation' && current ? (
-          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>template!=='sifa-rony-photo'||!isPhotoSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>setCopySettings({...copySettings,[key]:next}))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>setProgram(program.map(x=>x.id===stage.id?{...x,[key]:e.target.value}:x))} className={`${field} mt-1`}/></label>)}</div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
+          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>visibleTemplateSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>changeTemplateSetting(key,next))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>setProgram(program.map(x=>x.id===stage.id?{...x,[key]:e.target.value,...(key==='venue'||key==='address'?{mapsUrl:''}:{})}:x))} className={`${field} mt-1`}/></label>)}<StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city} onChange={mapsUrl=>setProgram(stages=>stages.map(item=>item.id===stage.id?{...item,mapsUrl}:item))}/></div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
         ) : section === 'Détail invité' && selectedPerson ? (
           <section className="space-y-5 rounded-2xl border border-[#ede6e7] bg-white p-5">
             <button type="button" onClick={() => openGuestList(guestFilter)} className="text-xs font-semibold text-[#8c2935]">← Retour aux invités</button>
@@ -2767,71 +2839,41 @@ function AdminPage() {
                   </label>
                 </div>
 
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full min-w-[650px] text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-[#efe5e7] text-xs text-[#8f8386]">
-                        <th className="pb-3 font-medium">Invité</th>
-                        <th className="pb-3 font-medium">Groupe</th>
-                        <th className="pb-3 font-medium">Réponse</th>
-                        <th className="pb-3 font-medium">Repas / boisson</th>
-                        <th className="pb-3 font-medium">Table</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((p) => (
-                        <tr key={p.id} className="border-b border-[#efe5e7]">
-                          <td className="py-3 font-medium"><button type="button" onClick={() => openPerson(p.id)} className="text-left text-[#9d1a27] hover:underline">{p.name}</button></td>
-                          <td className="py-3 text-[#7b6e71]">{p.group.label}</td>
-                          <td className="py-3">
-                            <span
-                              className={`rounded-full px-2.5 py-1 text-xs ${
-                                p.response?.status === 'accepted'
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : p.response?.status === 'declined'
-                                    ? 'bg-rose-50 text-rose-700'
-                                    : 'bg-amber-50 text-amber-700'
-                              }`}
-                            >
-                              {p.response?.status === 'accepted'
-                                ? 'Confirmé'
-                                : p.response?.status === 'declined'
-                                  ? 'Absent'
-                                  : 'En attente'}
-                            </span>
-                          </td>
-                          <td className="py-3 text-xs text-[#7b6e71]">
-                            {[
-                              ...(current?.rsvpQuestions ?? [])
-                                .map((q) => {
-                                  const v = p.response?.customAnswers?.[q.id]
-                                  if (v === undefined || v === null || v === '') return null
-                                  if (typeof v === 'boolean') return `${q.label}: ${v ? 'Oui' : 'Non'}`
-                                  if (Array.isArray(v)) return v.length ? `${q.label}: ${v.join(', ')}` : null
-                                  return `${q.label}: ${v}`
-                                })
-                                .filter(Boolean),
-                              p.response?.dietaryPreference,
-                              p.response?.drinkPreference,
-                              p.response?.allergies && `Allergie: ${p.response.allergies}`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ') || '—'}
-                          </td>
-                          <td className="py-3">
-                            <TableEditor key={p.id + (p.table ?? '')} value={p.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(p.id, value)}/>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {people.length === 0 && (
-                    <div className="py-10 text-center text-sm text-[#8f8386]">
-                      Créez votre première invitation pour voir les réponses ici.
-                    </div>
+                <div className="mt-4 space-y-3">
+                  {people.filter((person) => `${person.name} ${person.group.label} ${person.group.number}`.toLowerCase().includes(query.trim().toLowerCase())).map((person) => (
+                    <article key={person.id} className="rounded-xl border border-[#ede6e7] bg-[#fcf9f9] p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <button type="button" onClick={() => openPerson(person.id)} className="break-words text-left font-semibold text-[#9d1a27] hover:underline">{person.name}</button>
+                          <p className="mt-1 text-xs text-[#7b6e71]">{person.group.label} · {person.group.number}</p>
+                        </div>
+                        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${person.response?.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : person.response?.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {person.response?.status === 'accepted' ? 'Confirmé' : person.response?.status === 'declined' ? 'A décliné' : 'En attente'}
+                        </span>
+                      </div>
+                      <div className="mt-3 grid gap-2 text-xs text-[#665258] sm:grid-cols-2">
+                        <p><b>Repas</b> · {person.response?.dietaryPreference || 'Non renseigné'}</p>
+                        <p><b>Boisson</b> · {person.response?.drinkPreference || 'Non renseignée'}</p>
+                        {person.response?.allergies && <p><b>Allergies</b> · {person.response.allergies}</p>}
+                        <p><b>Arrivée</b> · {person.checkIn ? 'Déjà sur place' : 'Non enregistrée'}</p>
+                        {(current?.rsvpQuestions ?? []).map((question) => {
+                          const answer = person.response?.customAnswers?.[question.id]
+                          if (answer === undefined || answer === null || answer === '') return null
+                          const display = typeof answer === 'boolean' ? (answer ? 'Oui' : 'Non') : Array.isArray(answer) ? answer.join(', ') : String(answer)
+                          return <p key={question.id}><b>{question.label}</b> · {display}</p>
+                        })}
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#ede6e7] pt-3">
+                        <span className="text-xs font-semibold text-[#665258]">Table</span>
+                        <TableEditor key={person.id + (person.table ?? '')} value={person.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(person.id, value)} />
+                      </div>
+                    </article>
+                  ))}
+                  {!people.filter((person) => `${person.name} ${person.group.label} ${person.group.number}`.toLowerCase().includes(query.trim().toLowerCase())).length && (
+                    <p className="py-8 text-center text-sm text-[#8f8386]">{people.length ? 'Aucun invité ne correspond à la recherche.' : 'Aucun invité pour cet événement.'}</p>
                   )}
                 </div>
-              </section>
+                </section>
 
               <aside className="space-y-5">
                 <section className="rounded-2xl bg-[#4a1018] p-5 text-white">

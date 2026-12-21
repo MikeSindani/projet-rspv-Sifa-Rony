@@ -1,0 +1,1 @@
+ALTER TABLE "EventStage" ADD COLUMN "mapsUrl" TEXT NOT NULL DEFAULT '';

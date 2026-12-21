@@ -16,6 +16,7 @@ type ProgramStage = {
   endTime: string
   venue: string
   address: string
+  mapsUrl?: string
   dressCode: string
   decor: string
   description: string

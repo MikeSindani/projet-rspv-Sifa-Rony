@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { randomBytes, createHash } from 'node:crypto'
 import { getAuthenticatedUser } from '../lib/server/admin-auth'
 import { prisma } from '../lib/server/db'
+import { googleMapsUrl } from '../lib/maps-location'
 import { invitationTemplates, sanitizeTemplateSettings } from '../lib/templates'
 import {
   parseCustomAnswers,
@@ -9,7 +10,7 @@ import {
   sanitizeRsvpQuestions,
 } from '../lib/rsvp-questions'
 
-type StageInput = { id?: string; kind: string; title: string; description?: string; date: string; startTime: string; endTime?: string; venue: string; address?: string; dressCode?: string; decor?: string }
+type StageInput = { id?: string; kind: string; title: string; description?: string; date: string; startTime: string; endTime?: string; venue: string; address?: string; mapsUrl?: string; dressCode?: string; decor?: string }
 type RsvpMode = 'SINGLE' | 'COUPLE' | 'INDIVIDUAL'
 type GuestLink = { name: string; number: string; url: string }
 const cleanTable = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 40) || null : null
@@ -259,7 +260,7 @@ export const Route = createFileRoute('/api/admin/events')({
             const retainedIds = new Set(data.program.map((stage) => stage.id).filter((id): id is string => Boolean(id)))
             await tx.eventStage.deleteMany({ where: { eventId: event.id, id: { notIn: [...retainedIds] } } })
             for (const [position, stage] of data.program.entries()) {
-              const values = { kind: stage.kind.slice(0, 30), title: stage.title.trim().slice(0, 100), description: stage.description?.slice(0, 500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0, 10) ?? '', venue: stage.venue.trim().slice(0, 160), address: stage.address?.slice(0, 250) ?? '', dressCode: stage.dressCode?.slice(0, 120) ?? '', decor: stage.decor?.slice(0, 250) ?? '', position }
+              const values = { kind: stage.kind.slice(0, 30), title: stage.title.trim().slice(0, 100), description: stage.description?.slice(0, 500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0, 10) ?? '', venue: stage.venue.trim().slice(0, 160), address: stage.address?.slice(0, 250) ?? '', mapsUrl: googleMapsUrl(stage.mapsUrl), dressCode: stage.dressCode?.slice(0, 120) ?? '', decor: stage.decor?.slice(0, 250) ?? '', position }
               if (stage.id && oldStages.some((old) => old.id === stage.id)) await tx.eventStage.update({ where: { id: stage.id }, data: values })
               else await tx.eventStage.create({ data: { ...values, eventId: event.id } })
             }
@@ -408,7 +409,7 @@ export const Route = createFileRoute('/api/admin/events')({
         const createdRecords = await prisma.$transaction(async (tx) => {
           const event = await tx.event.create({ data: {
             name: data.name!.trim().slice(0, 120), slug: data.slug!, eventType: 'wedding', ownerId: user.id, template: selectedTemplate.slug, settings: JSON.stringify({ ...selectedTemplate.settings, ...settings }), rsvpQuestions,
-            program: { create: data.program!.map((stage, position) => ({ kind: stage.kind.slice(0,30), title: stage.title.trim().slice(0,100), description: stage.description?.slice(0,500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0,10) ?? '', venue: stage.venue.trim().slice(0,160), address: stage.address?.slice(0,250) ?? '', dressCode: stage.dressCode?.slice(0,120) ?? '', decor: stage.decor?.slice(0,250) ?? '', position })) },
+            program: { create: data.program!.map((stage, position) => ({ kind: stage.kind.slice(0,30), title: stage.title.trim().slice(0,100), description: stage.description?.slice(0,500) ?? '', date: stage.date, startTime: stage.startTime, endTime: stage.endTime?.slice(0,10) ?? '', venue: stage.venue.trim().slice(0,160), address: stage.address?.slice(0,250) ?? '', mapsUrl: googleMapsUrl(stage.mapsUrl), dressCode: stage.dressCode?.slice(0,120) ?? '', decor: stage.decor?.slice(0,250) ?? '', position })) },
           } })
           const invitation = await tx.invitation.create({ data: { name: 'Invitation principale', template: selectedTemplate.slug, settings: JSON.stringify({ ...selectedTemplate.settings, ...settings }), eventId: event.id } })
           for (const { group, people, rsvpMode } of personRecords) await tx.invitationGroup.create({ data: { number: group.number.trim().slice(0,40), label: group.label.trim().slice(0,120), table: group.table?.slice(0,40), rsvpMode, maxGuests: people.length, eventId: event.id, invitationId: invitation.id, people: { create: people } } })
