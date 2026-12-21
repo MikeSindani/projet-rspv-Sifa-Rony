@@ -48,7 +48,7 @@ export function InvitationTemplateRenderer({
   return (
     <div
       data-invitation-template={selectedTemplate.slug}
-      style={{ '--invite-accent': invitationColor(settings.accentColor) } as CSSProperties}
+      style={{ '--invite-accent': invitationColor(settings.accentColor), colorScheme: 'light', color: '#231f20' } as CSSProperties}
     >
       <SifaRonyTemplate
         settings={settings}

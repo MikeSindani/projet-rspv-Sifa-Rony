@@ -158,6 +158,7 @@ model InvitationGroup {
 model InvitedPerson {
   id          String   @id @default(cuid())
   name        String
+  table       String?
   tokenHash   String   @unique
   inviteToken String?
   groupId     String

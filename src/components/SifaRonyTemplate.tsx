@@ -1205,6 +1205,10 @@ function ReceptionSection({
           <p className="rounded-xl px-3 py-2.5 text-center font-serif text-base font-bold text-[#231f20]">
             {settings.contactName || settings.coupleNames || 'Les organisateurs'}
           </p>
+          <div className="flex flex-wrap justify-center gap-3 text-sm text-[var(--invite-accent)]">
+            {settings.contactPhone && <a className="underline underline-offset-4" href={`tel:${settings.contactPhone.replace(/[^+\d]/g, '')}`}>{settings.contactPhone}</a>}
+            {settings.contactEmail && <a className="break-all underline underline-offset-4" href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>}
+          </div>
           {showRsvp && <p
             className="mt-2 text-center font-bold uppercase text-[var(--invite-accent)]"
             style={{ fontSize: '0.62rem', letterSpacing: '0.22em' }}

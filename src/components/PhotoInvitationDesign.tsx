@@ -95,6 +95,28 @@ export function PhotoInvitationGallery({ settings, showCover = false }: {
   settings: Record<string, string>
   showCover?: boolean
 }) {
+  if (settings.galleryLayout === 'grid') {
+    const photos = [
+      { src: settings.coverImageUrl, alt: settings.coverImageAlt || 'Portrait du couple' },
+      { src: settings.galleryImageUrl, alt: settings.galleryImageAlt || 'Portrait des mariés' },
+      { src: settings.extraImageUrl1, alt: 'Portrait des mariés, séance 1' },
+      { src: settings.extraImageUrl2, alt: 'Portrait des mariés, séance 2' },
+    ].filter((photo, index, all) => photo.src && all.findIndex((item) => item.src === photo.src) === index)
+    if (!photos.length) return null
+    return (
+      <section aria-label="Galerie des mariés" className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
+        <div className="mb-5 text-center">
+          <p className="font-serif text-xs font-semibold uppercase tracking-[.25em] text-[var(--invite-accent)]">Album du couple</p>
+          <h2 className="mt-2 font-serif text-3xl text-[#302321]">Nos photos</h2>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:gap-5">
+          {photos.map((photo) => <PhotoZoom key={photo.src} src={photo.src} alt={photo.alt}
+            className="relative block overflow-hidden rounded-2xl border border-[#d9c6b1] bg-[#f4e8d7] shadow-lg"
+            imageClassName="aspect-[2/3] h-full w-full object-contain" />)}
+        </div>
+      </section>
+    )
+  }
   const additionalPhotos = [
     ...(showCover && settings.coverImageUrl ? [{ src: settings.coverImageUrl, alt: settings.coverImageAlt || 'Portrait du couple' }] : []),
     ...(settings.extraImageUrl1 ? [{ src: settings.extraImageUrl1, alt: 'Portrait des mariés' }] : []),

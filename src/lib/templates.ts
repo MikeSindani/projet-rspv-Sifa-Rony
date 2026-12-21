@@ -25,6 +25,8 @@ const classicTemplate: InvitationTemplate = {
     welcomeText: 'Nous serions heureux de célébrer ce jour avec vous.',
     accentColor: '#9d1a27',
     contactName: 'Sifa & Rony',
+    contactPhone: '',
+    contactEmail: '',
     presentationMode: 'photo',
     coverImageUrl: '/templates/photo-classique/portrait-couple.png',
     coverImageAlt: 'Portrait du couple',

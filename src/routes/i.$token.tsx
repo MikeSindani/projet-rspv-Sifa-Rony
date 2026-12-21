@@ -33,7 +33,9 @@ type InviteResponse = {
 type InvitePerson = {
   id: string
   name: string
+  table?: string | null
   checkedIn?: boolean
+  checkedInAt?: string | null
   ticketToken?: string | null
   response?: InviteResponse | null
 }
@@ -105,6 +107,38 @@ function PersonalInvite() {
         }
       })
       .catch((e) => setError(e.message))
+  }, [token])
+
+  useEffect(() => {
+    let active = true
+    async function refreshArrival() {
+      try {
+        const response = await fetch(`/api/invitations/${token}`, { cache: 'no-store' })
+        if (!response.ok) return
+        const latest: Invite = await response.json()
+        if (!active) return
+        setInvite((current) => current ? {
+          ...current,
+          invitation: { ...current.invitation, table: latest.invitation.table },
+          person: current.person.id === latest.person.id
+            ? { ...current.person, table: latest.person.table, checkedIn: latest.person.checkedIn, checkedInAt: latest.person.checkedInAt }
+            : current.person,
+          people: current.people?.map((person) => {
+            const updated = latest.people?.find((item) => item.id === person.id)
+            return updated ? { ...person, table: updated.table, checkedIn: updated.checkedIn, checkedInAt: updated.checkedInAt } : person
+          }),
+        } : current)
+      } catch {
+        // La prochaine actualisation réessaiera.
+      }
+    }
+    const timer = window.setInterval(refreshArrival, 15000)
+    window.addEventListener('focus', refreshArrival)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshArrival)
+    }
   }, [token])
 
   async function submit(e: FormEvent) {
@@ -228,7 +262,7 @@ function PersonalInvite() {
           invitationNumber={invite.invitation.number}
           invitationLabel={invite.invitation.label}
           rsvpStatus={activePerson?.response?.status}
-          onConfirm={!showRsvpForm ? openRsvpForm : undefined}
+          onConfirm={!showRsvpForm && !activePerson?.checkedIn ? openRsvpForm : undefined}
           rsvpSlot={
             <div className="space-y-6">
               {error && (
@@ -531,18 +565,18 @@ function PersonalInvite() {
                           </p>
                         )}
                       </div>
-                      <button
+                      {!activePerson?.checkedIn && <button
                         type="button"
                         onClick={openRsvpForm}
                         className="w-full rounded-xl px-5 py-4 font-semibold text-white shadow-lg transition hover:brightness-90 sm:w-auto sm:min-w-64"
                         style={{ backgroundColor: accentColor }}
                       >
                         {activePerson?.response ? 'Modifier ma réponse' : 'Confirmer ma présence'}
-                      </button>
+                      </button>}
                     </>
                   )}
 
-                  {qr && activePerson?.response?.status === 'accepted' && (
+                  {qr && !activePerson?.checkedIn && activePerson?.response?.status === 'accepted' && (
                     <div className="mx-auto max-w-xl rounded-2xl border border-[var(--invite-accent)]/25 bg-white/80 p-4 sm:p-6">
                       <p className="font-semibold">Votre billet personnel</p>
                       <p className="mt-1 text-sm text-[#6a6054]">Présentez ce QR code à l’accueil.</p>
@@ -584,9 +618,11 @@ function PersonalInvite() {
                     </div>
                   )}
                   {activePerson?.checkedIn && (
-                    <p className="text-sm font-medium" style={{ color: accentColor }}>
-                      Entrée déjà enregistrée.
-                    </p>
+                    <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center text-emerald-900">
+                      <p className="text-lg font-semibold">Bienvenue, {activePerson.name} !</p>
+                      <p className="mt-1 text-sm">Déjà sur place · Entrée confirmée</p>
+                      {activePerson.table && <p className="mt-2 font-semibold">Table {activePerson.table}</p>}
+                    </div>
                   )}
                 </section>
               )}

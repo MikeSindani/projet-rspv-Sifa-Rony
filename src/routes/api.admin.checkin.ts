@@ -14,8 +14,8 @@ export const Route = createFileRoute('/api/admin/checkin')({
     if (!person || person.group.event.ownerId !== session.user.id) return Response.json({ error: 'Invitation introuvable' }, { status: 404 })
     if (!person.group.event.isActive) return Response.json({ error: 'Cet événement est désactivé.' }, { status: 409 })
     if (person.response?.status !== 'accepted') return Response.json({ error: 'Cette personne n’a pas confirmé sa présence' }, { status: 409 })
-    if (person.checkIn) return Response.json({ error: 'QR déjà scanné', name: person.name, scannedAt: person.checkIn.scannedAt }, { status: 409 })
+    if (person.checkIn) return Response.json({ error: 'Personne déjà sur place', alreadyCheckedIn: true, name: person.name, group: person.group.label, number: person.group.number, table: person.table, scannedAt: person.checkIn.scannedAt }, { status: 409 })
     await prisma.checkIn.create({ data: { personId: person.id, scannedBy: session.user.id } })
-    return Response.json({ ok: true, name: person.name, group: person.group.label, number: person.group.number, table: person.group.table })
+    return Response.json({ ok: true, name: person.name, group: person.group.label, number: person.group.number, table: person.table })
   } } },
 })

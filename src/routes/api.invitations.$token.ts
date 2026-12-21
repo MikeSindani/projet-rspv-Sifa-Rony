@@ -36,23 +36,27 @@ export const Route = createFileRoute('/api/invitations/$token')({
             program,
             wallet: walletAvailability(),
           },
-          invitation: { name: person.group.invitation?.name ?? 'Invitation principale', number: person.group.number, label: person.group.label, maxGuests: person.group.maxGuests, rsvpMode: person.group.rsvpMode, table: person.group.table },
+          invitation: { name: person.group.invitation?.name ?? 'Invitation principale', number: person.group.number, label: person.group.label, maxGuests: person.group.maxGuests, rsvpMode: person.group.rsvpMode, table: person.table },
           person: {
             id: person.id,
             name: person.name,
+            table: person.table,
             response: person.response && {
               ...person.response,
               attendingEvents: JSON.parse(person.response.attendingEvents),
               customAnswers: parseCustomAnswers(person.response.customAnswers),
             },
             checkedIn: Boolean(person.checkIn),
+            checkedInAt: person.checkIn?.scannedAt ?? null,
           },
           ...(couplePeople ? {
             people: couplePeople.map((member) => ({
               id: member.id,
               name: member.name,
+              table: member.table,
               ticketToken: member.inviteToken,
               checkedIn: Boolean(member.checkIn),
+              checkedInAt: member.checkIn?.scannedAt ?? null,
               response: member.response && {
                 ...member.response,
                 attendingEvents: JSON.parse(member.response.attendingEvents),

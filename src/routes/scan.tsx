@@ -1,13 +1,148 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Camera, CameraOff, Check, CircleAlert, Heart, ScanLine, ShieldCheck, UsersRound } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import jsQR from 'jsqr'
+import { ArrowLeft, Camera, CameraOff, Check, CircleAlert, ScanLine } from 'lucide-react'
 
 export const Route = createFileRoute('/scan')({ component: ScanPage })
 
+type ScanResult = {
+  ok: boolean
+  already?: boolean
+  text: string
+  name?: string
+  group?: string
+  number?: string
+  table?: string | null
+}
+
 function ScanPage() {
-  const [token,setToken]=useState('');const[result,setResult]=useState<{ok:boolean;text:string;name?:string;group?:string;table?:string}|null>(null);const[error,setError]=useState('');const[camera,setCamera]=useState(false);const[busy,setBusy]=useState(false)
-  const video=useRef<HTMLVideoElement>(null);const lastScan=useRef('')
-  async function check(value=token){const match=value.match(/[a-f0-9]{64}/i);if(!match){setError('Le QR code ne contient pas un lien d’invitation valide.');setResult(null);return}setBusy(true);setError('');try{const r=await fetch('/api/admin/checkin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:match[0]})});const data=await r.json();if(!r.ok){setResult({ok:false,text:data.error??'Invitation non valide',name:data.name});return}setResult({ok:true,text:'Entrée validée',name:data.name,group:data.group,table:data.table})}catch{setError('Le serveur est momentanément inaccessible. Réessayez.')}finally{setBusy(false)}}
-  useEffect(()=>{if(!camera||!video.current)return;let active=true;let stream:MediaStream|undefined;let raf=0;const Detector=(window as any).BarcodeDetector;if(!Detector){setError('La lecture caméra n’est pas prise en charge ici. Collez le lien d’invitation ci-dessous.');setCamera(false);return}void(async()=>{try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});if(!active||!video.current)return;video.current.srcObject=stream;await video.current.play();const detector=new Detector({formats:['qr_code']});const loop=async()=>{if(!active||!video.current)return;try{const codes=await detector.detect(video.current);const raw=String(codes[0]?.rawValue??'');if(raw&&raw!==lastScan.current){lastScan.current=raw;setToken(raw);await check(raw);setCamera(false);return}}catch{}raf=requestAnimationFrame(loop)};loop()}catch{setError('Accès caméra refusé. Autorisez la caméra dans votre navigateur ou collez le lien.');setCamera(false)}})();return()=>{active=false;cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop())}},[camera])
-  return <main className="min-h-screen bg-[#f8f5f5] text-[#2d2426] md:flex"><aside className="flex w-full items-center justify-between bg-[#4a1018] p-4 text-white md:fixed md:inset-y-0 md:w-[250px] md:flex-col md:items-stretch md:justify-start md:p-5"><a href="/admin" className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f1dfe2] text-[#7f1724]"><Heart size={20}/></span><span><b className="block text-lg">Gather</b><small className="text-[#ead0d4]">Invitation studio</small></span></a><div className="hidden md:mt-9 md:block"><p className="px-3 text-[10px] font-bold uppercase tracking-[.2em] text-[#dbadb3]">Workspace</p><a href="/admin" className="mt-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#ead9dc] hover:bg-white/10"><ArrowLeft size={17}/> Tableau de bord</a><div className="flex items-center gap-3 rounded-xl bg-white/12 px-3 py-3 text-sm font-semibold"><ScanLine size={17}/> Check-in</div></div><div className="mt-auto hidden rounded-2xl border border-white/10 bg-white/5 p-4 text-xs leading-5 text-[#ead9dc] md:block">Chaque QR est individuel. Un scan réussi marque uniquement cette personne comme arrivée.</div></aside><section className="min-h-screen flex-1 p-4 sm:p-7 md:ml-[250px] md:px-10 md:py-8"><header className="mb-7 flex items-center justify-between"><div><p className="text-xs text-[#7b6e71]">Workspace <span className="mx-1">/</span> Check-in</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">Accueil des invités</h1></div><span className="inline-flex items-center gap-2 rounded-xl border border-[#e9dfe1] bg-white px-3 py-2 text-xs text-[#72686b]"><span className="h-2 w-2 rounded-full bg-[#9d1a27]"/> Scanner prêt</span></header><div className="mx-auto grid max-w-5xl gap-5 xl:grid-cols-[1.35fr_.8fr]"><section className="overflow-hidden rounded-2xl border border-[#ede6e7] bg-white"><div className="border-b border-[#efe5e7] p-5 sm:p-6"><div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f1dfe2] text-[#9d1a27]"><ScanLine size={21}/></span><div><h2 className="font-semibold">Scanner un QR personnel</h2><p className="mt-1 text-xs text-[#7b6e71]">La validation est vérifiée en direct avec le serveur.</p></div></div></div><div className="p-5 sm:p-6"><div className={`relative overflow-hidden rounded-2xl ${camera?'bg-[#1d1114]':'grid min-h-56 place-items-center bg-[#f7f1f2]'}`}>{camera?<><video ref={video} className="aspect-video w-full object-cover" playsInline muted/><div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="h-40 w-56 rounded-2xl border-2 border-white/90 shadow-[0_0_0_999px_#0005]"/></div></>:<div className="max-w-sm px-6 py-8 text-center"><span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white text-[#9d1a27] shadow-sm"><Camera size={24}/></span><p className="mt-4 text-sm font-semibold">Placez le QR au centre du cadre</p><p className="mt-1 text-xs leading-5 text-[#7b6e71]">La caméra arrière est privilégiée sur téléphone. Le navigateur peut demander l’autorisation d’accès.</p></div>}</div><button onClick={()=>{setError('');setResult(null);setCamera(v=>!v)}} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#9d1a27] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#7f1724]">{camera?<><CameraOff size={17}/> Arrêter la caméra</>:<><Camera size={17}/> Démarrer le scanner</>}</button><div className="my-5 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[.18em] text-[#a99da0]"><span className="h-px flex-1 bg-[#efe5e7]"/>ou vérification manuelle<span className="h-px flex-1 bg-[#efe5e7]"/></div><label className="block text-sm font-medium">Lien d’invitation ou jeton QR<textarea value={token} onChange={e=>setToken(e.target.value)} placeholder="Collez le lien personnel ou son contenu" className="mt-2 w-full rounded-xl border border-[#eee5e6] bg-white px-3.5 py-3 text-sm outline-none focus:border-[#b34854] focus:ring-4 focus:ring-[#9d1a27]/10" rows={2}/></label><button disabled={busy} onClick={()=>check()} className="mt-3 w-full rounded-xl border border-[#e8dadd] bg-white px-4 py-3 text-sm font-semibold text-[#9d1a27] hover:bg-[#fbf5f6] disabled:opacity-50">{busy?'Vérification…':'Vérifier l’invitation'}</button>{error&&<p role="alert" className="mt-4 flex gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800"><CircleAlert size={17} className="mt-0.5 shrink-0"/>{error}</p>}</div></section><aside className="space-y-5"><section className={`rounded-2xl border p-5 ${result?.ok?'border-rose-200 bg-rose-50':result?'border-rose-200 bg-rose-50':'border-[#ede6e7] bg-white'}`}><div className="flex items-center gap-3">{result?.ok?<span className="grid h-11 w-11 place-items-center rounded-full bg-rose-700 text-white"><Check size={22}/></span>:result?<span className="grid h-11 w-11 place-items-center rounded-full bg-rose-600 text-white"><CircleAlert size={22}/></span>:<span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f7f1f2] text-[#8f8386]"><ShieldCheck size={21}/></span>}<div><p className="text-xs text-[#7b6e71]">Résultat du contrôle</p><h3 className="mt-1 font-semibold">{result?.text??'En attente du scan'}</h3></div></div>{result?.name&&<div className="mt-5 border-t border-black/5 pt-4"><p className="text-2xl font-semibold">{result.name}</p>{result.group&&<p className="mt-1 flex items-center gap-2 text-sm text-[#74676a]"><UsersRound size={15}/>{result.group}</p>}{result.table&&<p className="mt-1 text-sm text-[#74676a]">Table {result.table}</p>}</div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><h3 className="font-semibold">Déroulé du contrôle</h3><ol className="mt-4 space-y-4 text-sm text-[#7b6e71]">{['Le QR identifie une personne et son groupe.','Le serveur vérifie qu’elle a confirmé sa présence.','Une entrée validée ne peut pas être enregistrée une seconde fois.'].map((x,i)=><li className="flex gap-3" key={x}><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#f5e8ea] text-xs font-semibold text-[#9d1a27]">{i+1}</span><span className="pt-0.5 leading-5">{x}</span></li>)}</ol></section><a href="/admin" className="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-[#706064] hover:bg-white"><ArrowLeft size={16}/> Retour au tableau de bord</a></aside></div><p className="mx-auto mt-7 max-w-5xl text-center text-xs text-[#a99da0]">Accès caméra disponible sur localhost ou sur un site servi en HTTPS.</p></section></main>
+  const [value, setValue] = useState('')
+  const [result, setResult] = useState<ScanResult | null>(null)
+  const [error, setError] = useState('')
+  const [camera, setCamera] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const video = useRef<HTMLVideoElement>(null)
+
+  const check = useCallback(async (raw: string) => {
+    const token = raw.match(/[a-f0-9]{64}/i)?.[0]
+    setResult(null)
+    if (!token) {
+      setError('Ce QR ne contient pas de lien d’invitation valide.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      })
+      const data = await response.json()
+      if (!response.ok && !data.alreadyCheckedIn) {
+        setError(data.error ?? 'Invitation non valide')
+        return
+      }
+      setResult({
+        ok: response.ok,
+        already: data.alreadyCheckedIn,
+        text: data.alreadyCheckedIn ? 'Déjà sur place' : 'Bienvenue · Entrée confirmée',
+        name: data.name,
+        group: data.group,
+        number: data.number,
+        table: data.table,
+      })
+    } catch {
+      setError('Le serveur est momentanément inaccessible. Réessayez.')
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!camera || !video.current) return
+    let active = true
+    let stream: MediaStream | undefined
+    let frame = 0
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    async function start() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable')
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
+        if (!active || !video.current) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+        video.current.srcObject = stream
+        await video.current.play()
+        function read() {
+          const player = video.current
+          if (!active || !player || !context) return
+          if (player.readyState >= 2 && player.videoWidth && player.videoHeight) {
+            const scale = Math.min(1, 960 / player.videoWidth)
+            canvas.width = Math.round(player.videoWidth * scale)
+            canvas.height = Math.round(player.videoHeight * scale)
+            context.drawImage(player, 0, 0, canvas.width, canvas.height)
+            const image = context.getImageData(0, 0, canvas.width, canvas.height)
+            const decoded = jsQR(image.data, image.width, image.height)
+            if (decoded?.data) {
+              setValue(decoded.data)
+              setCamera(false)
+              void check(decoded.data)
+              return
+            }
+          }
+          frame = requestAnimationFrame(read)
+        }
+        frame = requestAnimationFrame(read)
+      } catch {
+        if (active) {
+          setError('Caméra indisponible. Autorisez son accès ou collez le lien de l’invitation.')
+          setCamera(false)
+        }
+      }
+    }
+    void start()
+    return () => {
+      active = false
+      cancelAnimationFrame(frame)
+      stream?.getTracks().forEach((track) => track.stop())
+    }
+  }, [camera, check])
+
+  return (
+    <main className="min-h-screen bg-[#f8f5f5] px-4 py-8 text-[#2d2426] sm:px-8">
+      <div className="mx-auto max-w-3xl">
+        <a href="/admin" className="inline-flex items-center gap-2 rounded-xl border border-[#eadfe1] bg-white px-4 py-2 text-sm font-medium text-[#9d1a27]"><ArrowLeft size={16}/> Retour au tableau de bord</a>
+        <header className="mb-6 mt-5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#9d1a27]">Accueil des invités</p>
+          <h1 className="mt-2 text-3xl font-semibold">Scanner une invitation</h1>
+        </header>
+        <section className="rounded-2xl border border-[#eadfe1] bg-white p-5 sm:p-7">
+          <div className="grid min-h-56 place-items-center overflow-hidden rounded-xl bg-[#f7f1f2]">
+            {camera ? <video ref={video} playsInline muted className="w-full"/> : <div className="p-6 text-center text-[#7b4650]"><ScanLine size={36} className="mx-auto"/><p className="mt-3 text-sm">Placez le QR au centre de la caméra</p></div>}
+          </div>
+          <button disabled={busy} onClick={() => { setError(''); setResult(null); setCamera(!camera) }} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#9d1a27] px-4 py-3 font-semibold text-white disabled:opacity-50">
+            {camera ? <><CameraOff size={18}/> Arrêter la caméra</> : <><Camera size={18}/> Démarrer le scanner</>}
+          </button>
+          <label className="mt-6 block text-sm font-medium">Ou collez le lien personnel
+            <textarea value={value} onChange={(event) => setValue(event.target.value)} rows={2} className="mt-2 w-full rounded-xl border border-[#eadfe1] p-3" placeholder="Lien d’invitation"/>
+          </label>
+          <button disabled={busy || camera} onClick={() => void check(value)} className="mt-3 w-full rounded-xl border border-[#eadfe1] px-4 py-3 font-semibold text-[#9d1a27] disabled:opacity-50">
+            {busy ? 'Vérification…' : 'Vérifier et confirmer l’entrée'}
+          </button>
+          {error && <p role="alert" className="mt-4 flex gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800"><CircleAlert size={18}/>{error}</p>}
+        </section>
+        {result && <section role="status" className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-950">
+          <p className="flex items-center gap-2 font-semibold"><Check size={20}/>{result.text}</p>
+          <h2 className="mt-3 text-2xl font-semibold">{result.name}</h2>
+          <p className="mt-1 text-sm">Invité confirmé {result.group && `· ${result.group}`}</p>
+          {result.number && <p className="mt-1 text-sm">Invitation n° {result.number}</p>}
+          <p className="mt-4 rounded-xl bg-white/70 p-3 text-lg font-semibold">{result.table ? `Table ${result.table}` : 'Table non attribuée'}</p>
+          <a href="/admin" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4"><ArrowLeft size={16}/> Retour au tableau de bord</a>
+        </section>}
+      </div>
+    </main>
+  )
 }

@@ -26,6 +26,17 @@
   --seal-gold: #c59b48;
 }
 
+[data-invitation-template] {
+  color-scheme: light;
+  --bg-cream: #faf7f2;
+  --bg-sand: #f3ece1;
+  --bg-card: rgba(255, 255, 255, 0.92);
+  --text-dark: #231f20;
+  --text-muted: #5e5953;
+  min-height: 100vh;
+  background: #faf7f2;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg-cream: #1a1a2e;

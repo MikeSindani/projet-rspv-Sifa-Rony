@@ -12,6 +12,7 @@ import {
 type StageInput = { id?: string; kind: string; title: string; description?: string; date: string; startTime: string; endTime?: string; venue: string; address?: string; dressCode?: string; decor?: string }
 type RsvpMode = 'COUPLE' | 'INDIVIDUAL'
 type GuestLink = { name: string; number: string; url: string }
+const cleanTable = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 40) || null : null
 
 function getRsvpMode(value?: string): RsvpMode {
   if (value === undefined || value === 'INDIVIDUAL') return 'INDIVIDUAL'
@@ -25,6 +26,7 @@ function createPeopleForGroup(
   number: string,
   origin: string,
   links: GuestLink[],
+  tables: Array<string | null | undefined> = [],
 ) {
   if (rsvpMode === 'COUPLE' && names.length !== 2) {
     throw new Error('Un couple doit contenir exactement deux personnes')
@@ -43,6 +45,7 @@ function createPeopleForGroup(
   }
   return names.map((name, index) => ({
     name,
+    table: cleanTable(tables[index]),
     tokenHash: createHash('sha256').update(tokens[index]).digest('hex'),
     inviteToken: tokens[index],
   }))
@@ -89,6 +92,7 @@ export const Route = createFileRoute('/api/admin/events')({
       if (!user) return Response.json({ error: 'Connexion requise' }, { status: 401 })
       let data: {
         groupId?: string
+        personId?: string
         table?: string
         eventId?: string
         eventActive?: boolean
@@ -105,6 +109,7 @@ export const Route = createFileRoute('/api/admin/events')({
           groupLabel?: string
           groupNumber?: string
           table?: string
+          personTables?: string[]
           rsvpMode?: string
           people: string[]
         }
@@ -155,12 +160,13 @@ export const Route = createFileRoute('/api/admin/events')({
             return Response.json({ error: 'Un couple ne peut contenir que deux personnes' }, { status: 400 })
           }
           const rsvpMode = getRsvpMode(existingGroup.rsvpMode)
-          const peopleData = createPeopleForGroup(
+        const peopleData = createPeopleForGroup(
             names,
             'INDIVIDUAL',
             existingGroup.number,
             origin,
             rsvpMode === 'INDIVIDUAL' ? links : [],
+            payload.personTables ?? names.map(() => payload.table ?? existingGroup.table),
           ).map((person) => ({ ...person, groupId: existingGroup.id }))
           let sharedToken: string | undefined
           let linkOwnerId: string | undefined
@@ -205,7 +211,7 @@ export const Route = createFileRoute('/api/admin/events')({
         }
         const groupLabel = payload.groupLabel?.trim().slice(0, 120) || (names.length === 1 ? names[0] : `Groupe (${names.length})`)
         const groupNumber = payload.groupNumber?.trim().slice(0, 40) || `INV-${Date.now().toString().slice(-6)}`
-        const peopleData = createPeopleForGroup(names, rsvpMode, groupNumber, origin, links)
+        const peopleData = createPeopleForGroup(names, rsvpMode, groupNumber, origin, links, payload.personTables ?? names.map(() => payload.table))
         try {
           await prisma.invitationGroup.create({
             data: {
@@ -252,10 +258,19 @@ export const Route = createFileRoute('/api/admin/events')({
         })
         return Response.json({ ok: true })
       }
+      if (data.personId && typeof data.table === 'string') {
+        const person = await prisma.invitedPerson.findFirst({ where: { id: data.personId, group: { event: { ownerId: user.id } } } })
+        if (!person) return Response.json({ error: 'Invité introuvable' }, { status: 404 })
+        await prisma.invitedPerson.update({ where: { id: person.id }, data: { table: cleanTable(data.table) } })
+        return Response.json({ ok: true })
+      }
       if (!data.groupId || typeof data.table !== 'string') return Response.json({ error: 'Table invalide' }, { status: 400 })
       const group = await prisma.invitationGroup.findFirst({ where: { id: data.groupId, event: { ownerId: user.id } } })
       if (!group) return Response.json({ error: 'Groupe introuvable' }, { status: 404 })
-      await prisma.invitationGroup.update({ where: { id: group.id }, data: { table: data.table.trim().slice(0, 40) || null } })
+      await prisma.$transaction([
+        prisma.invitationGroup.update({ where: { id: group.id }, data: { table: cleanTable(data.table) } }),
+        prisma.invitedPerson.updateMany({ where: { groupId: group.id }, data: { table: cleanTable(data.table) } }),
+      ])
       return Response.json({ ok: true })
     },
     DELETE: async ({ request }) => {
@@ -329,7 +344,7 @@ export const Route = createFileRoute('/api/admin/events')({
           { status: 403 },
         )
       }
-      let data: { eventId?: string; invitationName?: string; name?: string; slug?: string; eventType?: string; template?: string; settings?: Record<string, unknown>; program?: StageInput[]; rsvpQuestions?: unknown; groups?: Array<{ label: string; number: string; table?: string; rsvpMode?: string; people: string[] }> }
+      let data: { eventId?: string; invitationName?: string; name?: string; slug?: string; eventType?: string; template?: string; settings?: Record<string, unknown>; program?: StageInput[]; rsvpQuestions?: unknown; groups?: Array<{ label: string; number: string; table?: string; personTables?: string[]; rsvpMode?: string; people: string[] }> }
       try { data = await request.json() } catch { return Response.json({ error: 'JSON invalide' }, { status: 400 }) }
       if (data.eventId) {
         const event = await prisma.event.findFirst({ where: { id: data.eventId, ownerId: user.id } })
@@ -345,7 +360,8 @@ export const Route = createFileRoute('/api/admin/events')({
             const names = (group.people ?? []).map((x) => x.trim().slice(0, 100)).filter(Boolean)
             if (!group.number?.trim() || !group.label?.trim() || !names.length || names.length > 20) throw new Error('Chaque invitation doit avoir un numéro, une désignation et de 1 à 20 invités')
             const rsvpMode = getRsvpMode(group.rsvpMode)
-            const people = createPeopleForGroup(names, rsvpMode, group.number, origin, links)
+            const people = createPeopleForGroup(names, rsvpMode, group.number, origin, links, group.personTables ?? names.map(() => group.table)
+            )
             return { group, people, rsvpMode }
           })
           const invitation = await prisma.$transaction(async (tx) => {
@@ -377,7 +393,7 @@ export const Route = createFileRoute('/api/admin/events')({
           const names = (g.people ?? []).map((x) => x.trim().slice(0, 100)).filter(Boolean)
           if (!g.number?.trim() || !g.label?.trim() || !names.length || names.length > 20) throw new Error('Chaque invitation doit avoir un numéro, une désignation et de 1 à 20 invités')
           const rsvpMode = getRsvpMode(g.rsvpMode)
-          const people = createPeopleForGroup(names, rsvpMode, g.number, origin, links)
+          const people = createPeopleForGroup(names, rsvpMode, g.number, origin, links, g.personTables ?? names.map(() => g.table))
           return { group: g, people, rsvpMode }
         })
         const createdRecords = await prisma.$transaction(async (tx) => {

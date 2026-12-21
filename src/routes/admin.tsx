@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowUpRight,
   CalendarDays,
@@ -61,6 +61,7 @@ type RsvpMode = 'COUPLE' | 'INDIVIDUAL'
 type Person = {
   id: string
   name: string
+  table?: string | null
   inviteToken?: string | null
   response?: {
     status: string
@@ -155,6 +156,8 @@ const settingLabels: Record<string, string> = {
   welcomeText: 'Texte d’accueil',
   accentColor: 'Couleur principale',
   contactName: 'Nom de contact',
+  contactPhone: 'Téléphone de contact',
+  contactEmail: 'E-mail de contact',
   presentationMode: 'Style de couverture',
   coverImageUrl: 'URL de la photo de couverture',
   coverImageAlt: 'Description de la photo',
@@ -168,6 +171,29 @@ const softButton =
   'inline-flex items-center justify-center gap-2 rounded-xl border border-[#e8dadd] bg-white px-4 py-2.5 text-sm font-semibold text-[#9d1a27] transition hover:bg-[#fbf5f6]'
 const field =
   'w-full rounded-xl border border-[#e9dfe1] bg-[#fffdfd] px-3.5 py-2.5 text-sm text-[#2d2426] placeholder:text-[#a99da0] outline-none transition focus:border-[#b34854] focus:bg-white focus:ring-4 focus:ring-[#9d1a27]/10'
+
+function TableField({ value, onChange, options, onBlur, className = field }: {
+  value: string
+  onChange: (value: string) => void
+  options: string[]
+  onBlur?: () => void
+  className?: string
+}) {
+  const id = useId()
+  return <>
+    <input aria-label="Table de l’invité" list={id} value={value} maxLength={40}
+      onChange={(event) => onChange(event.target.value)} onBlur={onBlur}
+      placeholder="Ex. A12, Famille, 7" className={className} />
+    <datalist id={id}>{[...new Set(options.filter(Boolean))].map((option) => <option key={option} value={option}/>)}</datalist>
+  </>
+}
+
+function TableEditor({ value, options, onSave }: { value: string; options: string[]; onSave: (value: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  return <TableField value={draft} onChange={setDraft} options={options}
+    onBlur={() => { if (draft.trim() !== value) onSave(draft) }}
+    className="w-32 rounded-lg border border-[#ede6e7] px-2 py-1.5 text-xs" />
+}
 
 function ShareChannels({ name, url }: { name: string; url: string }) {
   const message = `Bonjour ${name}, voici votre invitation personnelle : ${url}`
@@ -467,6 +493,7 @@ function AdminPage() {
   const [slug, setSlug] = useState('')
   const [group, setGroup] = useState('')
   const [members, setMembers] = useState<string[]>([''])
+  const [memberTables, setMemberTables] = useState<string[]>([])
   const [rsvpMode, setRsvpMode] = useState<RsvpMode>('INDIVIDUAL')
   const [number, setNumber] = useState('INV-001')
   const [links, setLinks] = useState<LinkInfo[]>([])
@@ -498,6 +525,7 @@ function AdminPage() {
   const [guestTargetGroupId, setGuestTargetGroupId] = useState('')
   const [guestGroupLabel, setGuestGroupLabel] = useState('')
   const [guestNames, setGuestNames] = useState<string[]>([''])
+  const [guestTables, setGuestTables] = useState<string[]>([])
   const [guestRsvpMode, setGuestRsvpMode] = useState<RsvpMode>('INDIVIDUAL')
   const [guestBusy, setGuestBusy] = useState(false)
   const [regenBusyId, setRegenBusyId] = useState('')
@@ -605,6 +633,14 @@ function AdminPage() {
   }, [session])
 
   const current = events.find((e) => e.id === selected) ?? events[0]
+  const tableOptions = (current?.groups ?? []).flatMap((group) => group.people.map((person) => person.table ?? '')).filter(Boolean)
+  const creationTableOptions = [
+    ...(events.find((event) => event.id === creatingForEvent)?.groups ?? []).flatMap((group) => group.people.map((person) => person.table ?? '')),
+    ...memberTables,
+  ].filter(Boolean)
+  useEffect(() => {
+    if (section === 'Créer une invitation') setMemberTables([])
+  }, [section])
   const currentInvitation = current?.invitations.find((invite) => invite.id === selectedInvitationId) ?? current?.invitations[0]
 
   useEffect(() => {
@@ -712,7 +748,12 @@ function AdminPage() {
           template,
           settings: copySettings,
           ...(!creatingForEvent ? { program, rsvpQuestions } : {}),
-          groups: [{ number, label: group, rsvpMode, people: members.map((x) => x.trim()).filter(Boolean) }],
+          groups: [{
+            number, label: group, rsvpMode,
+            people: members.filter((name) => name.trim()).map((name) => name.trim()),
+            personTables: members.map((name, index) => ({ name: name.trim(), table: memberTables[index] ?? '' }))
+              .filter((person) => person.name).map((person) => person.table),
+          }],
         }),
       })
       const d = await r.json().catch(() => ({}))
@@ -760,12 +801,16 @@ function AdminPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  async function setTable(g: Group, table: string) {
-    await fetch('/api/admin/events', {
+  async function setPersonTable(personId: string, table: string) {
+    const response = await fetch('/api/admin/events', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ groupId: g.id, table }),
+      body: JSON.stringify({ personId, table }),
     })
+    if (!response.ok) {
+      setError('Impossible de modifier la table.')
+      return
+    }
     refresh()
   }
 
@@ -841,6 +886,11 @@ function AdminPage() {
     }
   }
 
+  function removeGuestName(index: number) {
+    setGuestNames((names) => names.filter((_, i) => i !== index))
+    setGuestTables((tables) => guestNames.map((_, i) => tables[i] ?? '').filter((_, i) => i !== index))
+  }
+
   async function addGuestsToExistingInvitation(e: FormEvent, invitationIdOverride?: string) {
     e.preventDefault()
     if (!current) return
@@ -876,6 +926,8 @@ function AdminPage() {
             groupId: guestTargetGroupId || undefined,
             groupLabel: guestTargetGroupId ? undefined : guestGroupLabel.trim() || undefined,
             rsvpMode: guestTargetGroupId ? undefined : guestRsvpMode,
+            personTables: guestNames.map((name, index) => ({ name: name.trim(), table: guestTables[index] ?? '' }))
+              .filter((person) => person.name).map((person) => person.table),
             people: cleanNames,
           },
         }),
@@ -888,6 +940,7 @@ function AdminPage() {
           ? 'Le couple a été ajouté avec un lien partagé et deux réponses individuelles.'
           : `${cleanNames.length} invité(s) ajouté(s) avec leur(s) lien(s) RSVP individuel(s).`)
         setGuestNames([''])
+        setGuestTables([])
         setGuestGroupLabel('')
         setGuestTargetGroupId('')
         setGuestRsvpMode('INDIVIDUAL')
@@ -1862,7 +1915,8 @@ function AdminPage() {
 
                   <div className="mt-3 space-y-2.5">
                     {members.map((person, index) => (
-                      <div key={index} className="flex items-center gap-2">
+                      <div key={index} className="rounded-xl border border-[#ede6e7] bg-white p-3">
+                       <div className="flex items-center gap-2">
                         <span className="grid h-10 w-9 shrink-0 place-items-center rounded-xl bg-white text-xs font-semibold text-[#7b6e71] ring-1 ring-[#ede6e7]">
                           {index + 1}
                         </span>
@@ -1878,12 +1932,22 @@ function AdminPage() {
                         <button
                           type="button"
                           disabled={members.length === 1}
-                          onClick={() => setMembers(members.filter((_, i) => i !== index))}
+                          onClick={() => {
+                            setMembers(members.filter((_, i) => i !== index))
+                            setMemberTables((tables) => members.map((_, i) => tables[i] ?? '').filter((_, i) => i !== index))
+                          }}
                           className="rounded-lg p-2 text-[#8f8386] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30"
                           aria-label={`Retirer la personne ${index + 1}`}
                         >
                           <Trash2 size={15} />
                         </button>
+                       </div>
+                       <label className="mt-2 block text-xs font-medium text-[#5e4348]">Table de cette personne
+                         <TableField value={memberTables[index] ?? ''} options={creationTableOptions}
+                           onChange={(value) => setMemberTables((tables) => members.map((_, i) => i === index ? value : tables[i] ?? ''))}
+                           className={`${field} mt-1`} />
+                       </label>
+                       <p className="mt-1 text-xs text-[#7b6e71]">Sélectionnez une table existante ou saisissez un nouveau nom ou numéro.</p>
                       </div>
                     ))}
                   </div>
@@ -2101,13 +2165,19 @@ function AdminPage() {
                           className={field}
                         />
                         {guestNames.length > 1 && (
-                          <button type="button" onClick={() => setGuestNames(guestNames.filter((_, i) => i !== idx))} className="rounded-lg p-2 text-[#8f8386] hover:bg-rose-50 hover:text-rose-700" aria-label="Retirer">
+                          <button type="button" onClick={() => removeGuestName(idx)} className="rounded-lg p-2 text-[#8f8386] hover:bg-rose-50 hover:text-rose-700" aria-label="Retirer">
                             <Trash2 size={15} />
                           </button>
                         )}
                       </div>
                     ))}
                   </div>
+                  {guestNames.map((name, index) => <label key={index} className="block text-xs font-medium text-[#5e4348]">Table de {name.trim() || `l’invité ${index + 1}`}
+                    <TableField value={guestTables[index] ?? ''} options={[...tableOptions, ...guestTables]}
+                      onChange={(value) => setGuestTables((tables) => guestNames.map((_, i) => i === index ? value : tables[i] ?? ''))}
+                      className={`${field} mt-1`}/>
+                  </label>)}
+                  <p className="text-xs text-[#7b6e71]">Choisissez une table existante ou saisissez son nom ou numéro.</p>
                   <div className="flex justify-end gap-2 pt-1">
                     <button type="button" onClick={() => setShowAddGuest(false)} className={softButton}>Annuler</button>
                     <button type="submit" disabled={guestBusy} className={button}>{guestBusy ? 'Ajout…' : 'Enregistrer et générer le lien'}</button>
@@ -2307,13 +2377,19 @@ function AdminPage() {
                           className={field}
                         />
                         {guestNames.length > 1 && (
-                          <button type="button" onClick={() => setGuestNames(guestNames.filter((_, i) => i !== idx))} className="rounded-lg p-2 text-[#8f8386] hover:bg-rose-50 hover:text-rose-700" aria-label="Retirer">
+                          <button type="button" onClick={() => removeGuestName(idx)} className="rounded-lg p-2 text-[#8f8386] hover:bg-rose-50 hover:text-rose-700" aria-label="Retirer">
                             <Trash2 size={15} />
                           </button>
                         )}
                       </div>
                     ))}
                   </div>
+                  {guestNames.map((name, index) => <label key={index} className="block text-xs font-medium text-[#5e4348]">Table de {name.trim() || `l’invité ${index + 1}`}
+                    <TableField value={guestTables[index] ?? ''} options={[...tableOptions, ...guestTables]}
+                      onChange={(value) => setGuestTables((tables) => guestNames.map((_, i) => i === index ? value : tables[i] ?? ''))}
+                      className={`${field} mt-1`}/>
+                  </label>)}
+                  <p className="text-xs text-[#7b6e71]">Choisissez une table existante ou saisissez son nom ou numéro.</p>
                   <div className="flex justify-end gap-2 pt-1">
                     <button type="button" onClick={() => setShowAddGuest(false)} className={softButton}>Annuler</button>
                     <button type="submit" disabled={guestBusy} className={button}>{guestBusy ? 'Ajout…' : 'Enregistrer et générer le lien'}</button>
@@ -2348,7 +2424,7 @@ function AdminPage() {
                         <td>{p.response?.status === 'accepted' ? 'Confirmé' : p.response?.status === 'declined' ? 'A décliné' : 'En attente'}</td>
                         <td className="max-w-56 text-xs text-[#7b6e71]">{[p.response?.dietaryPreference, p.response?.drinkPreference, p.response?.allergies && `Allergie: ${p.response.allergies}`].filter(Boolean).join(' · ') || '—'}</td>
                         <td>{p.checkIn ? 'Oui' : '—'}</td>
-                        <td><input key={p.group.id + p.group.table} defaultValue={p.group.table ?? ''} onBlur={(e) => setTable(p.group, e.target.value)} className="w-24 rounded-lg border px-2 py-1.5 text-xs" placeholder="Table" /></td>
+                        <td><TableEditor key={p.id + (p.table ?? '')} value={p.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(p.id, value)}/></td>
                         <td className="py-2">
                           {inviteToken && showGroupLink ? (
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -2490,6 +2566,9 @@ function AdminPage() {
                   <button type="button" onClick={makeMobilePairingQr} className={`${button} mt-4`}>
                     <QrCode size={16} /> Générer le QR de connexion
                   </button>
+                  <button type="button" onClick={() => { setMobilePairingQr(''); setSection('Vue générale') }} className={`${softButton} mt-4 ml-2`}>
+                    Retour au tableau de bord
+                  </button>
                 </div>
                 {mobilePairingQr && <img src={mobilePairingQr} alt="QR de configuration de Gather Mobile" className="h-44 w-44 rounded-xl border p-2" />}
               </div>
@@ -2626,13 +2705,7 @@ function AdminPage() {
                               .join(' · ') || '—'}
                           </td>
                           <td className="py-3">
-                            <input
-                              key={p.group.id + p.group.table}
-                              defaultValue={p.group.table ?? ''}
-                              onBlur={(e) => setTable(p.group, e.target.value)}
-                              placeholder="—"
-                              className="w-20 rounded-lg border border-[#ede6e7] px-2 py-1.5 text-xs"
-                            />
+                            <TableEditor key={p.id + (p.table ?? '')} value={p.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(p.id, value)}/>
                           </td>
                         </tr>
                       ))}
@@ -2705,7 +2778,7 @@ function AdminPage() {
                         [
                           Table2,
                           'Tables attribuées',
-                          current?.groups.filter((g) => g.table).length ?? 0,
+                          new Set((current?.groups ?? []).flatMap((g) => g.people.map((p) => p.table)).filter(Boolean)).size,
                         ],
                       ] as const
                     ).map(([Icon, label, count]) => (
