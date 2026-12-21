@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { invitationTemplates, type InvitationTemplate } from '../lib/templates'
 import { InvitationTemplateRenderer } from '../components/InvitationTemplateRenderer'
+import { isPhotoSetting, TemplatePhotoSettings } from '../components/TemplatePhotoSettings'
 import QRCode from 'qrcode'
 import { RsvpQuestionBuilder } from '../components/RsvpQuestionBuilder'
 import { RsvpStatsPanel } from '../components/RsvpStatsPanel'
@@ -57,7 +58,30 @@ type AccountMeta = {
 export const Route = createFileRoute('/admin')({ component: AdminPage })
 
 type LinkInfo = { name: string; number: string; url: string }
-type RsvpMode = 'COUPLE' | 'INDIVIDUAL'
+type RsvpMode = 'SINGLE' | 'COUPLE' | 'INDIVIDUAL'
+
+function InvitationTypePicker({ value, onChange, name }: {
+  value: RsvpMode
+  onChange: (value: RsvpMode) => void
+  name: string
+}) {
+  const choices: Array<[RsvpMode, string, string]> = [
+    ['SINGLE', 'Célibataire / personne seule', 'Une personne invitée.'],
+    ['COUPLE', 'Couple', 'Deux personnes, un lien partagé et deux réponses.'],
+    ['INDIVIDUAL', 'Groupe / amis', 'Plusieurs personnes, chacune avec son lien.'],
+  ]
+  return (
+    <fieldset className="grid gap-3 sm:grid-cols-3">
+      <legend className="mb-2 text-sm font-semibold text-[#34272a]">Type d’invitation</legend>
+      {choices.map(([mode, label, description]) => (
+        <label key={mode} className={`flex cursor-pointer items-start gap-2 rounded-xl border p-4 ${value === mode ? 'border-[#9d1a27] bg-[#faf4f5]' : 'border-[#ede6e7] bg-white'}`}>
+          <input type="radio" name={name} checked={value === mode} onChange={() => onChange(mode)} />
+          <span><b className="block text-sm">{label}</b><span className="mt-1 block text-xs text-[#7b6e71]">{description}</span></span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
 type Person = {
   id: string
   name: string
@@ -299,8 +323,7 @@ function renderSettingInput(
 }
 
 function settingsForTemplate(template: InvitationTemplate, current: Record<string, string>) {
-  const photoFields = new Set(['presentationMode', 'coverImageUrl', 'coverImageAlt', 'galleryImageUrl', 'galleryImageAlt'])
-  const personalText = Object.fromEntries(Object.entries(current).filter(([key]) => !photoFields.has(key)))
+  const personalText = Object.fromEntries(Object.entries(current).filter(([key]) => key !== 'presentationMode' && !isPhotoSetting(key)))
   return { ...template.settings, ...personalText }
 }
 
@@ -484,6 +507,8 @@ function AdminPage() {
   const [mobilePairingQr, setMobilePairingQr] = useState('')
   const [selected, setSelected] = useState('')
   const [selectedInvitationId, setSelectedInvitationId] = useState('')
+  const [selectedPersonId, setSelectedPersonId] = useState('')
+  const [guestFilter, setGuestFilter] = useState<'all' | 'accepted' | 'pending' | 'arrived' | 'declined'>('all')
   const [creatingForEvent, setCreatingForEvent] = useState('')
   const [section, setSection] = useState('Vue générale')
 
@@ -494,7 +519,7 @@ function AdminPage() {
   const [group, setGroup] = useState('')
   const [members, setMembers] = useState<string[]>([''])
   const [memberTables, setMemberTables] = useState<string[]>([])
-  const [rsvpMode, setRsvpMode] = useState<RsvpMode>('INDIVIDUAL')
+  const [rsvpMode, setRsvpMode] = useState<RsvpMode>('SINGLE')
   const [number, setNumber] = useState('INV-001')
   const [links, setLinks] = useState<LinkInfo[]>([])
   const [copiedUrl, setCopiedUrl] = useState('')
@@ -526,7 +551,7 @@ function AdminPage() {
   const [guestGroupLabel, setGuestGroupLabel] = useState('')
   const [guestNames, setGuestNames] = useState<string[]>([''])
   const [guestTables, setGuestTables] = useState<string[]>([])
-  const [guestRsvpMode, setGuestRsvpMode] = useState<RsvpMode>('INDIVIDUAL')
+  const [guestRsvpMode, setGuestRsvpMode] = useState<RsvpMode>('SINGLE')
   const [guestBusy, setGuestBusy] = useState(false)
   const [regenBusyId, setRegenBusyId] = useState('')
 
@@ -672,9 +697,26 @@ function AdminPage() {
   const yes = people.filter((p) => p.response?.status === 'accepted')
   const arrived = people.filter((p) => p.checkIn)
   const pending = people.filter((p) => !p.response)
-  const filtered = people.filter((p) =>
-    `${p.name} ${p.group.label} ${p.group.number}`.toLowerCase().includes(query.toLowerCase()),
-  )
+  const selectedPerson = people.find((person) => person.id === selectedPersonId)
+  const filtered = people.filter((p) => {
+    const matchesStatus = guestFilter === 'all'
+      || (guestFilter === 'accepted' && p.response?.status === 'accepted')
+      || (guestFilter === 'declined' && p.response?.status === 'declined')
+      || (guestFilter === 'pending' && !p.response)
+      || (guestFilter === 'arrived' && Boolean(p.checkIn))
+    return matchesStatus && `${p.name} ${p.group.label} ${p.group.number}`.toLowerCase().includes(query.toLowerCase())
+  })
+
+  function openGuestList(filter: typeof guestFilter = 'all') {
+    setGuestFilter(filter)
+    setQuery('')
+    setSection('Invités')
+  }
+
+  function openPerson(id: string) {
+    setSelectedPersonId(id)
+    setSection('Détail invité')
+  }
 
   async function account(e: FormEvent) {
     e.preventDefault()
@@ -732,6 +774,12 @@ function AdminPage() {
   async function create(e: FormEvent) {
     e.preventDefault()
     setError('')
+    const count = members.filter((name) => name.trim()).length
+    if ((rsvpMode === 'SINGLE' && count !== 1) || (rsvpMode === 'INDIVIDUAL' && count < 2)) {
+      setError(rsvpMode === 'SINGLE' ? 'Une invitation célibataire contient une seule personne.' : 'Un groupe doit contenir au moins deux personnes.')
+      setWizardStep(creatingForEvent ? 3 : 4)
+      return
+    }
     if (rsvpMode === 'COUPLE' && members.filter((name) => name.trim()).length !== 2) {
       setError('Pour le mode couple, indiquez exactement les noms des deux personnes.')
       setWizardStep(creatingForEvent ? 3 : 4)
@@ -783,6 +831,11 @@ function AdminPage() {
 
   function continueCreation() {
     setError('')
+    const count = members.filter((name) => name.trim()).length
+    if (wizardStep === (creatingForEvent ? 3 : 4) && ((rsvpMode === 'SINGLE' && count !== 1) || (rsvpMode === 'INDIVIDUAL' && count < 2))) {
+      setError(rsvpMode === 'SINGLE' ? 'Indiquez une seule personne.' : 'Ajoutez au moins deux personnes au groupe.')
+      return
+    }
     if (wizardStep === (creatingForEvent ? 3 : 4) && rsvpMode === 'COUPLE' && members.filter((name) => name.trim()).length !== 2) {
       setError('Pour le mode couple, indiquez exactement les noms des deux personnes.')
       return
@@ -909,6 +962,11 @@ function AdminPage() {
     const selectedGuestRsvpMode = guestTargetGroupId
       ? targetGroup?.rsvpMode ?? 'INDIVIDUAL'
       : guestRsvpMode
+    if (!guestTargetGroupId && ((selectedGuestRsvpMode === 'SINGLE' && cleanNames.length !== 1)
+      || (selectedGuestRsvpMode === 'INDIVIDUAL' && cleanNames.length < 2))) {
+      setError(selectedGuestRsvpMode === 'SINGLE' ? 'Indiquez une seule personne.' : 'Ajoutez au moins deux personnes au groupe.')
+      return
+    }
     if (selectedGuestRsvpMode === 'COUPLE' && !guestTargetGroupId && cleanNames.length !== 2) {
       setError('Pour créer une invitation de couple, saisissez exactement deux noms.')
       return
@@ -943,7 +1001,7 @@ function AdminPage() {
         setGuestTables([])
         setGuestGroupLabel('')
         setGuestTargetGroupId('')
-        setGuestRsvpMode('INDIVIDUAL')
+        setGuestRsvpMode('SINGLE')
         setShowAddGuest(false)
         await refresh()
       }
@@ -1033,6 +1091,10 @@ function AdminPage() {
   function navigateSection(label: string) {
     if (label === 'Check-in') {
       location.assign('/scan')
+      return
+    }
+    if (label === 'Invités') {
+      openGuestList()
       return
     }
     setSection(label)
@@ -1345,6 +1407,7 @@ function AdminPage() {
               onClick={() => navigateSection(label)}
               className={`flex w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-left text-xs transition md:w-full md:gap-3 md:px-3 md:py-3 md:text-sm ${
                 section === label ||
+                (label === 'Invités' && section === 'Détail invité') ||
                 (label === 'Événements' && section === 'Détail événement') ||
                 (label === 'Invitations' && (['Détail invitation', 'Modifier invitation'].includes(section) || (section === 'Créer une invitation' && Boolean(creatingForEvent))) )
                   ? 'bg-white/12 font-semibold text-white'
@@ -1474,6 +1537,26 @@ function AdminPage() {
           </p>
         )}
 
+        {['Vue générale', 'Invitations', 'Invités'].includes(section) && events.length > 0 && (
+          <label className="mb-5 block max-w-lg text-sm font-medium">
+            Événement affiché
+            <select
+              value={current?.id ?? ''}
+              onChange={(e) => {
+                setSelected(e.target.value)
+                setSelectedInvitationId('')
+                setSelectedPersonId('')
+                setGuestFilter('all')
+                setQuery('')
+                setShowAddGuest(false)
+              }}
+              className={`${field} mt-1.5`}
+            >
+              {events.map((event) => <option key={event.id} value={event.id}>{event.name}</option>)}
+            </select>
+          </label>
+        )}
+
         {section === 'Aperçu du template' ? (
           <section className="space-y-5">
             <header className="flex flex-wrap items-center justify-between gap-3">
@@ -1587,7 +1670,11 @@ function AdminPage() {
 
                 <div className="grid items-start gap-6 xl:grid-cols-[minmax(290px,.8fr)_minmax(0,1.2fr)]">
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-                    {Object.entries(copySettings).map(([key, value]) => (
+                    {template === 'sifa-rony-photo' && <div className="sm:col-span-2 xl:col-span-1">
+                      <TemplatePhotoSettings key={template} settings={copySettings}
+                        onChange={(key, value) => setCopySettings((current) => ({ ...current, [key]: value }))}/>
+                    </div>}
+                    {Object.entries(copySettings).filter(([key]) => template !== 'sifa-rony-photo' || !isPhotoSetting(key)).map(([key, value]) => (
                       <label key={key} className={`text-sm font-medium text-[#5e4348] ${key === 'welcomeText' || key === 'coverImageUrl' ? 'sm:col-span-2 xl:col-span-1' : ''}`}>
                         {settingLabels[key] ?? key}
                         {renderSettingInput(key, value, (nextValue) => setCopySettings({ ...copySettings, [key]: nextValue }))}
@@ -1861,21 +1948,11 @@ function AdminPage() {
                     Personnes de cette invitation
                   </h2>
                   <p className="mt-1 text-sm text-[#7b6e71]">
-                    Choisissez si les personnes répondront ensemble comme couple ou séparément comme amis.
+                    Choisissez une personne seule, un couple ou un groupe d’amis.
                   </p>
                 </div>
 
-                <fieldset className="grid gap-3 sm:grid-cols-2">
-                  <legend className="mb-2 text-sm font-semibold text-[#34272a] sm:col-span-2">Comment envoyer les liens RSVP ?</legend>
-                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${rsvpMode === 'COUPLE' ? 'border-[#9d1a27] bg-[#faf4f5]' : 'border-[#ede6e7]'}`}>
-                    <input type="radio" name="rsvpMode" value="COUPLE" checked={rsvpMode === 'COUPLE'} onChange={() => setRsvpMode('COUPLE')} />
-                    <span><b className="block text-sm">Couple · 2 personnes</b><span className="mt-1 block text-xs text-[#7b6e71]">Un lien partagé pour les deux, avec deux formulaires RSVP individuels.</span></span>
-                  </label>
-                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${rsvpMode === 'INDIVIDUAL' ? 'border-[#9d1a27] bg-[#faf4f5]' : 'border-[#ede6e7]'}`}>
-                    <input type="radio" name="rsvpMode" value="INDIVIDUAL" checked={rsvpMode === 'INDIVIDUAL'} onChange={() => setRsvpMode('INDIVIDUAL')} />
-                    <span><b className="block text-sm">Amis / groupe</b><span className="mt-1 block text-xs text-[#7b6e71]">Un lien et un formulaire RSVP pour chaque personne.</span></span>
-                  </label>
-                </fieldset>
+                <InvitationTypePicker value={rsvpMode} name="creation-type" onChange={setRsvpMode} />
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="text-sm font-medium text-[#5e4348]">
@@ -1905,7 +1982,7 @@ function AdminPage() {
                     <h3 className="text-sm font-semibold text-[#34272a]">Personnes invitées</h3>
                     <button
                       type="button"
-                      disabled={rsvpMode === 'COUPLE' && members.length >= 2}
+                      disabled={rsvpMode === 'SINGLE' || (rsvpMode === 'COUPLE' && members.length >= 2)}
                       onClick={() => setMembers([...members, ''])}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-[#e8dadd] bg-white px-3 py-1.5 text-xs font-semibold text-[#9d1a27] hover:bg-[#fbf5f6] disabled:cursor-not-allowed disabled:opacity-50"
                     >
@@ -2036,10 +2113,10 @@ function AdminPage() {
           <section className="space-y-5">
             <div className="flex items-end justify-between"><div><h2 className="text-xl font-semibold">Mes événements</h2><p className="mt-1 text-sm text-[#7b6e71]">Chaque événement possède son programme, son RSVP et ses statistiques.</p></div><span className="rounded-xl bg-white px-3 py-2 text-sm text-[#7b6e71]">{events.length} / {accountMeta?.isAdmin ? '∞' : accountMeta?.maxEvents ?? 1}</span></div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{events.map((ev) => <article key={ev.id} className="rounded-2xl border border-[#ede6e7] bg-white p-5 shadow-xs"><button onClick={() => { setSelected(ev.id); setSection('Détail événement') }} className="w-full text-left hover:opacity-80"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f5e8ea] text-[#9d1a27]"><CalendarDays size={20}/></span><h3 className="mt-4 text-lg font-semibold">{ev.name}</h3><p className="mt-1 text-xs text-[#8f8386]">{ev.slug} · {ev.program.length} étape(s) · {ev.invitations.length} invitation(s)</p><div className="mt-4 grid grid-cols-3 gap-2 border-t pt-3 text-center"><span><b className="block">{ev.groups.flatMap(g=>g.people).length}</b><small>Invités</small></span><span><b className="block">{ev.groups.flatMap(g=>g.people).filter(p=>p.response?.status==='accepted').length}</b><small>Confirmés</small></span><span><b className="block">{ev.groups.flatMap(g=>g.people).filter(p=>p.checkIn).length}</b><small>Arrivés</small></span></div></button><button type="button" disabled={deleteBusyId === `event:${ev.id}`} onClick={() => deleteRecord('event', ev.id, ev.name)} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `event:${ev.id}` ? 'Suppression…' : 'Supprimer l’événement'}</button></article>)}
-            {events.length === 0 && <div className="rounded-2xl border border-dashed bg-white p-10 text-center"><h3 className="font-semibold">Aucun événement</h3><button onClick={() => { setCreatingForEvent(''); setWizardStep(1); setEventName(''); setSlug(''); setLinks([]); setRsvpMode('INDIVIDUAL'); setMembers(['']); setSection('Créer une invitation') }} className={`${button} mt-4`}><Plus size={16}/> Créer un événement</button></div>}</div>
+            {events.length === 0 && <div className="rounded-2xl border border-dashed bg-white p-10 text-center"><h3 className="font-semibold">Aucun événement</h3><button onClick={() => { setCreatingForEvent(''); setWizardStep(1); setEventName(''); setSlug(''); setLinks([]); setRsvpMode('SINGLE'); setMembers(['']); setSection('Créer une invitation') }} className={`${button} mt-4`}><Plus size={16}/> Créer un événement</button></div>}</div>
           </section>
         ) : section === 'Invitations' ? (
-          <section className="space-y-5"><div className="flex items-center justify-between"><div><h2 className="text-xl font-semibold">Invitations · {current?.name ?? 'Sélectionnez un événement'}</h2><p className="mt-1 text-sm text-[#7b6e71]">Chaque invitation possède son template et sa liste de personnes.</p></div>{current && <button onClick={() => { setCreatingForEvent(current.id); setWizardStep(1); setLinks([]); setInvitationName(''); setGroup(''); setMembers(['']); setRsvpMode('INDIVIDUAL'); setNumber(`INV-${String(current.invitations.length + 1).padStart(3, '0')}`); setTemplate(invitationTemplates[0].slug); setCopySettings({ ...invitationTemplates[0].settings }); setSection('Créer une invitation') }} className={button}><Plus size={15}/> Nouvelle invitation</button>}</div>
+          <section className="space-y-5"><div className="flex items-center justify-between"><div><h2 className="text-xl font-semibold">Invitations · {current?.name ?? 'Sélectionnez un événement'}</h2><p className="mt-1 text-sm text-[#7b6e71]">Chaque invitation possède son template et sa liste de personnes.</p></div>{current && <button onClick={() => { setCreatingForEvent(current.id); setWizardStep(1); setLinks([]); setInvitationName(''); setGroup(''); setMembers(['']); setRsvpMode('SINGLE'); setNumber(`INV-${String(current.invitations.length + 1).padStart(3, '0')}`); setTemplate(invitationTemplates[0].slug); setCopySettings({ ...invitationTemplates[0].settings }); setSection('Créer une invitation') }} className={button}><Plus size={15}/> Nouvelle invitation</button>}</div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{(current?.invitations ?? []).map((invite) => { const ps = invite.groups.flatMap(g => g.people); return <article key={invite.id} className="rounded-2xl border border-[#ede6e7] bg-white p-5 shadow-xs"><button type="button" onClick={() => { setSelectedInvitationId(invite.id); setSection('Détail invitation') }} className="w-full text-left hover:opacity-80"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f5e8ea] text-[#9d1a27]"><MailPlus size={20}/></span><h3 className="mt-4 font-semibold">{invite.name}</h3><p className="mt-1 text-xs text-[#8f8386]">{invitationTemplates.find(t=>t.slug===invite.template)?.name ?? invite.template}</p><p className="mt-4 text-sm text-[#7b6e71]">{ps.length} personne(s) · {ps.filter(p=>p.response?.status==='accepted').length} confirmée(s)</p></button><button type="button" disabled={deleteBusyId === `invitation:${invite.id}`} onClick={() => deleteRecord('invitation', invite.id, invite.name)} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `invitation:${invite.id}` ? 'Suppression…' : 'Supprimer l’invitation'}</button></article> })}
               {(current?.invitations.length ?? 0) === 0 && <div className="rounded-2xl border border-dashed bg-white p-10 text-center text-sm text-[#7b6e71]">Aucune invitation pour cet événement. Créez-en une pour un couple, une personne seule ou un groupe.</div>}</div>
           </section>
@@ -2049,7 +2126,7 @@ function AdminPage() {
             <div><p className="text-sm font-semibold">État de l’événement</p><p className="mt-1 text-xs text-[#7b6e71]">{current.isActive ? 'Les invités peuvent ouvrir leur faire-part et répondre.' : 'Les invitations sont temporairement indisponibles.'}</p></div>
             <button type="button" onClick={() => void setEventActive(current.id, !current.isActive)} className={current.isActive ? 'rounded-xl border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-700' : button}>{current.isActive ? 'Désactiver l’événement' : 'Réactiver l’événement'}</button>
           </section>
-          <section className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button onClick={()=>setSection('Événements')} className="text-xs font-semibold text-[#8c2935]">← Tous les événements</button><h2 className="mt-2 text-2xl font-semibold">{current.name}</h2><p className="mt-1 text-sm text-[#7b6e71]">{current.slug} · {current.program.length} étapes · {current.invitations.length} invitations</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>{setSection('Modifier invitation');setPreview(false)}} className={softButton}><Settings size={15}/> Configurer événement et invitation</button><a href="/scan" className={button}><ScanLine size={15}/> Check-in</a><button type="button" disabled={deleteBusyId === `event:${current.id}`} onClick={() => deleteRecord('event', current.id, current.name)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `event:${current.id}` ? 'Suppression…' : 'Supprimer'}</button></div></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[['Personnes invitées',people.length],['Présences confirmées',yes.length],['Déclins',people.filter(p=>p.response?.status==='declined').length],['Déjà arrivées',arrived.length]].map(([label,value]:any)=><div key={label} className="rounded-2xl border border-[#ede6e7] bg-white p-4"><small className="text-[#7b6e71]">{label}</small><b className="mt-1 block text-2xl">{value}</b></div>)}</div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Invitations de cet événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque carte garde son modèle et ses invités. RSVP et statistiques restent partagés par l’événement.</p></div><button onClick={()=>{setCreatingForEvent(current.id);setWizardStep(1);setLinks([]);setGroup('');setMembers(['']);setRsvpMode('INDIVIDUAL');setInvitationName('');setNumber(`INV-${String(current.invitations.length+1).padStart(3,'0')}`);setTemplate(invitationTemplates[0].slug);setCopySettings({...invitationTemplates[0].settings});setSection('Créer une invitation')}} className={button}><Plus size={14}/> Ajouter une invitation</button></div><div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{current.invitations.map((invite)=>{const ps=invite.groups.flatMap(g=>g.people);return <article key={invite.id} className="flex flex-col items-start gap-3 rounded-xl border border-[#ede6e7] p-4"><button type="button" onClick={()=>{setSelectedInvitationId(invite.id);setSection('Détail invitation')}} className="text-left hover:opacity-80"><b className="text-sm">{invite.name}</b><p className="mt-1 text-xs text-[#7b6e71]">{invitationTemplates.find(t=>t.slug===invite.template)?.name??invite.template} · {ps.length} personne(s)</p></button><button type="button" disabled={deleteBusyId === `invitation:${invite.id}`} onClick={() => deleteRecord('invitation', invite.id, invite.name)} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `invitation:${invite.id}` ? 'Suppression…' : 'Supprimer'}</button></article>})}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><h3 className="font-semibold">Vue des réponses</h3><p className="mt-1 text-xs text-[#7b6e71]">Progression des réponses pour cet événement ({people.length} personnes).</p><div className="mt-4 space-y-3">{[{label:'Confirmés',count:yes.length,color:'bg-rose-700'},{label:'En attente',count:people.filter(p=>!p.response).length,color:'bg-amber-500'},{label:'Déclinés',count:people.filter(p=>p.response?.status==='declined').length,color:'bg-rose-500'},{label:'Arrivés',count:arrived.length,color:'bg-sky-600'}].map(row=><div key={row.label}><div className="mb-1 flex justify-between text-xs"><span>{row.label}</span><b>{row.count} · {people.length?Math.round(row.count/people.length*100):0}%</b></div><div className="h-2 overflow-hidden rounded-full bg-[#f0e7e8]"><div className={`h-full rounded-full ${row.color}`} style={{width:`${people.length?Math.min(100,row.count/people.length*100):0}%`}}/></div></div>)}</div></section><RsvpStatsPanel questions={current.rsvpQuestions ?? []} confirmedPeople={yes} onEditQuestions={()=>{setSection('Modifier invitation');setPreview(false)}}/><div className="grid gap-5 xl:grid-cols-[.8fr_1.2fr]"><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><h3 className="font-semibold">Programme</h3><div className="mt-3 space-y-3">{current.program.map((stage,index)=><div key={stage.id} className="rounded-xl bg-[#faf6f6] p-3"><b className="text-sm">{index+1}. {stage.title}</b><p className="mt-1 text-xs text-[#7b6e71]">{stage.date} · {stage.startTime}{stage.endTime?`–${stage.endTime}`:''} · {stage.venue}</p></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Liste des personnes invitées</h3><p className="mt-1 text-xs text-[#8f8386]">Réponses, préférences, table et arrivée.</p></div><button onClick={()=>navigateSection('Invités')} className={softButton}>Ouvrir la liste complète</button></div><div className="mt-4 space-y-2">{people.slice(0,8).map(person=><div key={person.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#faf6f6] px-3 py-2.5"><div><b className="text-sm">{person.name}</b><p className="text-xs text-[#7b6e71]">{person.group.label} · {person.group.number}</p></div><span className="text-xs text-[#7b6e71]">{person.checkIn?'Arrivé':person.response?.status==='accepted'?'Confirmé':person.response?.status==='declined'?'A décliné':'En attente'}</span></div>)}</div>{people.length>8&&<button onClick={()=>navigateSection('Invités')} className="mt-3 text-xs font-semibold text-[#9d1a27]">Voir les {people.length} personnes</button>}</section></div></section>
+          <section className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button onClick={()=>setSection('Événements')} className="text-xs font-semibold text-[#8c2935]">← Tous les événements</button><h2 className="mt-2 text-2xl font-semibold">{current.name}</h2><p className="mt-1 text-sm text-[#7b6e71]">{current.slug} · {current.program.length} étapes · {current.invitations.length} invitations</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>{setSection('Modifier invitation');setPreview(false)}} className={softButton}><Settings size={15}/> Configurer événement et invitation</button><a href="/scan" className={button}><ScanLine size={15}/> Check-in</a><button type="button" disabled={deleteBusyId === `event:${current.id}`} onClick={() => deleteRecord('event', current.id, current.name)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `event:${current.id}` ? 'Suppression…' : 'Supprimer'}</button></div></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[['Personnes invitées',people.length],['Présences confirmées',yes.length],['Déclins',people.filter(p=>p.response?.status==='declined').length],['Déjà arrivées',arrived.length]].map(([label,value]:any)=><div key={label} className="rounded-2xl border border-[#ede6e7] bg-white p-4"><small className="text-[#7b6e71]">{label}</small><b className="mt-1 block text-2xl">{value}</b></div>)}</div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Invitations de cet événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque carte garde son modèle et ses invités. RSVP et statistiques restent partagés par l’événement.</p></div><button onClick={()=>{setCreatingForEvent(current.id);setWizardStep(1);setLinks([]);setGroup('');setMembers(['']);setRsvpMode('SINGLE');setInvitationName('');setNumber(`INV-${String(current.invitations.length+1).padStart(3,'0')}`);setTemplate(invitationTemplates[0].slug);setCopySettings({...invitationTemplates[0].settings});setSection('Créer une invitation')}} className={button}><Plus size={14}/> Ajouter une invitation</button></div><div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{current.invitations.map((invite)=>{const ps=invite.groups.flatMap(g=>g.people);return <article key={invite.id} className="flex flex-col items-start gap-3 rounded-xl border border-[#ede6e7] p-4"><button type="button" onClick={()=>{setSelectedInvitationId(invite.id);setSection('Détail invitation')}} className="text-left hover:opacity-80"><b className="text-sm">{invite.name}</b><p className="mt-1 text-xs text-[#7b6e71]">{invitationTemplates.find(t=>t.slug===invite.template)?.name??invite.template} · {ps.length} personne(s)</p></button><button type="button" disabled={deleteBusyId === `invitation:${invite.id}`} onClick={() => deleteRecord('invitation', invite.id, invite.name)} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `invitation:${invite.id}` ? 'Suppression…' : 'Supprimer'}</button></article>})}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><h3 className="font-semibold">Vue des réponses</h3><p className="mt-1 text-xs text-[#7b6e71]">Progression des réponses pour cet événement ({people.length} personnes).</p><div className="mt-4 space-y-3">{[{label:'Confirmés',count:yes.length,color:'bg-rose-700'},{label:'En attente',count:people.filter(p=>!p.response).length,color:'bg-amber-500'},{label:'Déclinés',count:people.filter(p=>p.response?.status==='declined').length,color:'bg-rose-500'},{label:'Arrivés',count:arrived.length,color:'bg-sky-600'}].map(row=><div key={row.label}><div className="mb-1 flex justify-between text-xs"><span>{row.label}</span><b>{row.count} · {people.length?Math.round(row.count/people.length*100):0}%</b></div><div className="h-2 overflow-hidden rounded-full bg-[#f0e7e8]"><div className={`h-full rounded-full ${row.color}`} style={{width:`${people.length?Math.min(100,row.count/people.length*100):0}%`}}/></div></div>)}</div></section><RsvpStatsPanel questions={current.rsvpQuestions ?? []} confirmedPeople={yes} onEditQuestions={()=>{setSection('Modifier invitation');setPreview(false)}}/><div className="grid gap-5 xl:grid-cols-[.8fr_1.2fr]"><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><h3 className="font-semibold">Programme</h3><div className="mt-3 space-y-3">{current.program.map((stage,index)=><div key={stage.id} className="rounded-xl bg-[#faf6f6] p-3"><b className="text-sm">{index+1}. {stage.title}</b><p className="mt-1 text-xs text-[#7b6e71]">{stage.date} · {stage.startTime}{stage.endTime?`–${stage.endTime}`:''} · {stage.venue}</p></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Liste des personnes invitées</h3><p className="mt-1 text-xs text-[#8f8386]">Réponses, préférences, table et arrivée.</p></div><button onClick={()=>navigateSection('Invités')} className={softButton}>Ouvrir la liste complète</button></div><div className="mt-4 space-y-2">{people.slice(0,8).map(person=><div key={person.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#faf6f6] px-3 py-2.5"><div><b className="text-sm">{person.name}</b><p className="text-xs text-[#7b6e71]">{person.group.label} · {person.group.number}</p></div><span className="text-xs text-[#7b6e71]">{person.checkIn?'Arrivé':person.response?.status==='accepted'?'Confirmé':person.response?.status==='declined'?'A décliné':'En attente'}</span></div>)}</div>{people.length>8&&<button onClick={()=>navigateSection('Invités')} className="mt-3 text-xs font-semibold text-[#9d1a27]">Voir les {people.length} personnes</button>}</section></div></section>
           </>
         ) : section === 'Détail invitation' && current && currentInvitation ? (
           <section className="space-y-5">
@@ -2085,7 +2162,7 @@ function AdminPage() {
                     setGuestTargetGroupId('')
                     setGuestGroupLabel('')
                     setGuestNames([''])
-                    setGuestRsvpMode('INDIVIDUAL')
+                    setGuestRsvpMode('SINGLE')
                     setShowAddGuest((v) => !v)
                   }}
                   className={button}
@@ -2115,7 +2192,7 @@ function AdminPage() {
                       >
                         <option value="">Créer un nouveau groupe</option>
                         {currentInvitation.groups.map((g) => (
-                          <option key={g.id} value={g.id} disabled={g.rsvpMode === 'COUPLE' && g.people.length >= 2}>{g.label} ({g.number}) · {g.rsvpMode === 'COUPLE' ? 'couple' : 'amis'}</option>
+                          <option key={g.id} value={g.id} disabled={g.rsvpMode === 'SINGLE' || (g.rsvpMode === 'COUPLE' && g.people.length >= 2)}>{g.label} ({g.number}) · {g.rsvpMode === 'COUPLE' ? 'couple' : g.rsvpMode === 'SINGLE' ? 'célibataire' : 'amis'}</option>
                         ))}
                       </select>
                     </label>
@@ -2133,25 +2210,15 @@ function AdminPage() {
                   </div>
                   {guestTargetGroupId ? (
                     <p className="rounded-lg bg-white p-3 text-xs text-[#7b6e71]">
-                      Mode de ce groupe : {guestRsvpMode === 'COUPLE' ? 'couple, lien partagé et réponses individuelles' : 'amis, un lien par personne'}.
+                      Mode de ce groupe : {guestRsvpMode === 'COUPLE' ? 'couple, lien partagé et réponses individuelles' : guestRsvpMode === 'SINGLE' ? 'célibataire, lien individuel' : 'amis, un lien par personne'}.
                     </p>
                   ) : (
-                    <fieldset className="grid gap-2 sm:grid-cols-2">
-                      <legend className="mb-1 text-xs font-semibold text-[#5e4348] sm:col-span-2">Type de lien RSVP</legend>
-                      <label className="flex items-start gap-2 rounded-lg border border-[#ede6e7] bg-white p-3 text-xs">
-                        <input type="radio" name="guest-rsvp-mode-detail" checked={guestRsvpMode === 'COUPLE'} onChange={() => setGuestRsvpMode('COUPLE')} />
-                        <span><b>Couple · 2 personnes</b><span className="mt-1 block text-[#7b6e71]">Un lien partagé, deux formulaires.</span></span>
-                      </label>
-                      <label className="flex items-start gap-2 rounded-lg border border-[#ede6e7] bg-white p-3 text-xs">
-                        <input type="radio" name="guest-rsvp-mode-detail" checked={guestRsvpMode === 'INDIVIDUAL'} onChange={() => setGuestRsvpMode('INDIVIDUAL')} />
-                        <span><b>Amis / groupe</b><span className="mt-1 block text-[#7b6e71]">Un lien par personne.</span></span>
-                      </label>
-                    </fieldset>
+                    <InvitationTypePicker name="guest-rsvp-mode-detail" value={guestRsvpMode} onChange={setGuestRsvpMode} />
                   )}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[#5e4348]">Nom(s) de(s) l’invité(s)</span>
-                      <button type="button" disabled={guestRsvpMode === 'COUPLE' && guestNames.length + (guestTargetGroupId ? currentInvitation.groups.find((item) => item.id === guestTargetGroupId)?.people.length ?? 0 : 0) >= 2} onClick={() => setGuestNames([...guestNames, ''])} className="inline-flex items-center gap-1 text-xs font-semibold text-[#9d1a27] hover:underline disabled:opacity-40">
+                      <button type="button" disabled={guestRsvpMode === 'SINGLE' || (guestRsvpMode === 'COUPLE' && guestNames.length + (guestTargetGroupId ? currentInvitation.groups.find((item) => item.id === guestTargetGroupId)?.people.length ?? 0 : 0) >= 2)} onClick={() => setGuestNames([...guestNames, ''])} className="inline-flex items-center gap-1 text-xs font-semibold text-[#9d1a27] hover:underline disabled:opacity-40">
                         <Plus size={13} /> Autre personne
                       </button>
                     </div>
@@ -2260,13 +2327,64 @@ function AdminPage() {
             </section>
           </section>
         ) : section === 'Modifier invitation' && current ? (
-          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>setCopySettings({...copySettings,[key]:next}))}</label>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>setProgram(program.map(x=>x.id===stage.id?{...x,[key]:e.target.value}:x))} className={`${field} mt-1`}/></label>)}</div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
+          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>template!=='sifa-rony-photo'||!isPhotoSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>setCopySettings({...copySettings,[key]:next}))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>setProgram(program.map(x=>x.id===stage.id?{...x,[key]:e.target.value}:x))} className={`${field} mt-1`}/></label>)}</div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
+        ) : section === 'Détail invité' && selectedPerson ? (
+          <section className="space-y-5 rounded-2xl border border-[#ede6e7] bg-white p-5">
+            <button type="button" onClick={() => openGuestList(guestFilter)} className="text-xs font-semibold text-[#8c2935]">← Retour aux invités</button>
+            <div>
+              <p className="text-sm text-[#7b6e71]">{current?.name}</p>
+              <h2 className="mt-1 text-2xl font-semibold">{selectedPerson.name}</h2>
+              <p className="mt-1 text-sm text-[#7b6e71]">{selectedPerson.group.label} · {selectedPerson.group.number}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[
+                ['Réponse', selectedPerson.response?.status === 'accepted' ? 'Confirmé' : selectedPerson.response?.status === 'declined' ? 'A décliné' : 'En attente'],
+                ['Arrivée', selectedPerson.checkIn ? 'Déjà sur place' : 'Pas encore arrivé'],
+                ['Repas', selectedPerson.response?.dietaryPreference],
+                ['Boisson', selectedPerson.response?.drinkPreference],
+                ['Allergies', selectedPerson.response?.allergies],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-[#faf6f6] p-4">
+                  <p className="text-xs text-[#7b6e71]">{label}</p>
+                  <p className="mt-1 font-medium">{value || 'Non renseigné'}</p>
+                </div>
+              ))}
+              <div className="rounded-xl bg-[#faf6f6] p-4">
+                <p className="mb-2 text-xs text-[#7b6e71]">Table</p>
+                <TableEditor value={selectedPerson.table ?? ''} options={tableOptions} onSave={(value) => void setPersonTable(selectedPerson.id, value)} />
+              </div>
+            </div>
+            {(current?.rsvpQuestions ?? []).map((question) => {
+              const answer = selectedPerson.response?.customAnswers?.[question.id]
+              return answer === undefined || answer === null || answer === '' ? null : (
+                <div key={question.id} className="rounded-xl bg-[#faf6f6] p-4">
+                  <p className="text-xs text-[#7b6e71]">{question.label}</p>
+                  <p className="mt-1 font-medium">{Array.isArray(answer) ? answer.join(', ') : String(answer)}</p>
+                </div>
+              )
+            })}
+            {current?.invitations.filter((invite) => invite.groups.some((group) => group.id === selectedPerson.group.id)).map((invite) => (
+              <button key={invite.id} type="button" onClick={() => { setSelectedInvitationId(invite.id); setSection('Détail invitation') }} className={softButton}>
+                Voir l’invitation · {invite.name}
+              </button>
+            ))}
+          </section>
         ) : section === 'Invités' ? (
           <section className="rounded-2xl border border-[#ede6e7] bg-white p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <button onClick={() => setSection('Invitations')} className="text-xs font-semibold text-[#8c2935]">← Retour aux invitations</button>
                 <h2 className="mt-2 text-xl font-semibold">Convives · {current?.name ?? 'Événement'}</h2>
+                <label className="mt-3 block text-xs font-medium text-[#7b6e71]">
+                  Filtrer les invités
+                  <select value={guestFilter} onChange={(e) => setGuestFilter(e.target.value as typeof guestFilter)} className={`${field} mt-1`}>
+                    <option value="all">Tous les invités</option>
+                    <option value="accepted">Confirmés</option>
+                    <option value="pending">En attente</option>
+                    <option value="declined">Ont décliné</option>
+                    <option value="arrived">Déjà arrivés</option>
+                  </select>
+                </label>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex items-center gap-2 rounded-xl border border-[#ede6e7] px-3 py-2">
@@ -2281,7 +2399,7 @@ function AdminPage() {
                       setGuestTargetGroupId('')
                       setGuestGroupLabel('')
                       setGuestNames([''])
-                      setGuestRsvpMode('INDIVIDUAL')
+                      setGuestRsvpMode('SINGLE')
                       setShowAddGuest((v) => !v)
                     }}
                     className={button}
@@ -2305,7 +2423,7 @@ function AdminPage() {
                       Invitation liée
                       <select
                         value={targetInvite.id}
-                        onChange={(e) => { setGuestTargetInvitationId(e.target.value); setGuestTargetGroupId(''); setGuestRsvpMode('INDIVIDUAL') }}
+                        onChange={(e) => { setGuestTargetInvitationId(e.target.value); setGuestTargetGroupId(''); setGuestRsvpMode('SINGLE') }}
                         className={`${field} mt-1`}
                       >
                         {current.invitations.map((inv) => (
@@ -2327,7 +2445,7 @@ function AdminPage() {
                       >
                         <option value="">Créer un nouveau groupe</option>
                         {targetInvite.groups.map((g) => (
-                          <option key={g.id} value={g.id} disabled={g.rsvpMode === 'COUPLE' && g.people.length >= 2}>{g.label} ({g.number}) · {g.rsvpMode === 'COUPLE' ? 'couple' : 'amis'}</option>
+                          <option key={g.id} value={g.id} disabled={g.rsvpMode === 'SINGLE' || (g.rsvpMode === 'COUPLE' && g.people.length >= 2)}>{g.label} ({g.number}) · {g.rsvpMode === 'COUPLE' ? 'couple' : g.rsvpMode === 'SINGLE' ? 'célibataire' : 'amis'}</option>
                         ))}
                       </select>
                     </label>
@@ -2345,25 +2463,15 @@ function AdminPage() {
                   </div>
                   {guestTargetGroupId ? (
                     <p className="rounded-lg bg-white p-3 text-xs text-[#7b6e71]">
-                      Mode de ce groupe : {guestRsvpMode === 'COUPLE' ? 'couple, lien partagé et réponses individuelles' : 'amis, un lien par personne'}.
+                      Mode de ce groupe : {guestRsvpMode === 'COUPLE' ? 'couple, lien partagé et réponses individuelles' : guestRsvpMode === 'SINGLE' ? 'célibataire, lien individuel' : 'amis, un lien par personne'}.
                     </p>
                   ) : (
-                    <fieldset className="grid gap-2 sm:grid-cols-2">
-                      <legend className="mb-1 text-xs font-semibold text-[#5e4348] sm:col-span-2">Type de lien RSVP</legend>
-                      <label className="flex items-start gap-2 rounded-lg border border-[#ede6e7] bg-white p-3 text-xs">
-                        <input type="radio" name="guest-rsvp-mode-list" checked={guestRsvpMode === 'COUPLE'} onChange={() => setGuestRsvpMode('COUPLE')} />
-                        <span><b>Couple · 2 personnes</b><span className="mt-1 block text-[#7b6e71]">Un lien partagé, deux formulaires.</span></span>
-                      </label>
-                      <label className="flex items-start gap-2 rounded-lg border border-[#ede6e7] bg-white p-3 text-xs">
-                        <input type="radio" name="guest-rsvp-mode-list" checked={guestRsvpMode === 'INDIVIDUAL'} onChange={() => setGuestRsvpMode('INDIVIDUAL')} />
-                        <span><b>Amis / groupe</b><span className="mt-1 block text-[#7b6e71]">Un lien par personne.</span></span>
-                      </label>
-                    </fieldset>
+                    <InvitationTypePicker name="guest-rsvp-mode-list" value={guestRsvpMode} onChange={setGuestRsvpMode} />
                   )}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[#5e4348]">Nom(s) de(s) l’invité(s)</span>
-                      <button type="button" disabled={guestRsvpMode === 'COUPLE' && guestNames.length + (guestTargetGroupId ? targetInvite.groups.find((item) => item.id === guestTargetGroupId)?.people.length ?? 0 : 0) >= 2} onClick={() => setGuestNames([...guestNames, ''])} className="inline-flex items-center gap-1 text-xs font-semibold text-[#9d1a27] hover:underline disabled:opacity-40">
+                      <button type="button" disabled={guestRsvpMode === 'SINGLE' || (guestRsvpMode === 'COUPLE' && guestNames.length + (guestTargetGroupId ? targetInvite.groups.find((item) => item.id === guestTargetGroupId)?.people.length ?? 0 : 0) >= 2)} onClick={() => setGuestNames([...guestNames, ''])} className="inline-flex items-center gap-1 text-xs font-semibold text-[#9d1a27] hover:underline disabled:opacity-40">
                         <Plus size={13} /> Autre personne
                       </button>
                     </div>
@@ -2419,7 +2527,7 @@ function AdminPage() {
                     const url = inviteToken ? getPersonUrl(inviteToken) : ''
                     return (
                       <tr key={p.id} className="border-b border-[#efe5e7]">
-                        <td className="py-3 font-medium">{p.name}</td>
+                        <td className="py-3 font-medium"><button type="button" onClick={() => openPerson(p.id)} className="text-left text-[#9d1a27] hover:underline">{p.name}</button></td>
                         <td>{p.group.label} · {p.group.number}</td>
                         <td>{p.response?.status === 'accepted' ? 'Confirmé' : p.response?.status === 'declined' ? 'A décliné' : 'En attente'}</td>
                         <td className="max-w-56 text-xs text-[#7b6e71]">{[p.response?.dietaryPreference, p.response?.drinkPreference, p.response?.allergies && `Allergie: ${p.response.allergies}`].filter(Boolean).join(' · ') || '—'}</td>
@@ -2606,14 +2714,20 @@ function AdminPage() {
                   [ScanLine, 'Arrivés', arrived.length, 'check-ins validés'],
                 ] as const
               ).map(([Icon, label, value, sub]) => (
-                <article key={label} className="rounded-2xl border border-[#ede6e7] bg-white p-5">
+                <button
+                  type="button"
+                  key={label}
+                  onClick={() => openGuestList(label === 'Confirmés' ? 'accepted' : label === 'En attente' ? 'pending' : label === 'Arrivés' ? 'arrived' : 'all')}
+                  className="rounded-2xl border border-[#ede6e7] bg-white p-5 text-left transition hover:border-[#9d1a27] hover:shadow-sm"
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-[#7b6e71]">{label}</span>
                     <Icon size={18} className="text-[#9d1a27]" />
                   </div>
                   <p className="mt-4 text-3xl font-semibold tracking-tight">{value}</p>
                   <p className="mt-1 text-xs text-[#8f8386]">{sub}</p>
-                </article>
+                  <span className="mt-3 block text-xs font-semibold text-[#9d1a27]">Voir la liste →</span>
+                </button>
               ))}
             </div>
 
@@ -2667,7 +2781,7 @@ function AdminPage() {
                     <tbody>
                       {filtered.map((p) => (
                         <tr key={p.id} className="border-b border-[#efe5e7]">
-                          <td className="py-3 font-medium">{p.name}</td>
+                          <td className="py-3 font-medium"><button type="button" onClick={() => openPerson(p.id)} className="text-left text-[#9d1a27] hover:underline">{p.name}</button></td>
                           <td className="py-3 text-[#7b6e71]">{p.group.label}</td>
                           <td className="py-3">
                             <span

@@ -23,7 +23,7 @@ export interface InvitationGroup {
   number: string
   label: string
   maxGuests: number
-  rsvpMode: 'COUPLE' | 'INDIVIDUAL'
+  rsvpMode: 'SINGLE' | 'COUPLE' | 'INDIVIDUAL'
   table?: string
   people: InvitationPerson[]
 }

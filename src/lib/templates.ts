@@ -66,7 +66,7 @@ export function sanitizeTemplateSettings(settings?: Record<string, unknown>) {
     if (typeof value !== 'string') continue
     const text = value.trim()
     if (key === 'accentColor' && !/^#[0-9a-f]{6}$/i.test(text)) continue
-    if ((key === 'coverImageUrl' || key === 'galleryImageUrl') && text.startsWith('data:')) {
+    if ((key === 'coverImageUrl' || key === 'galleryImageUrl' || /^extraImageUrl[1-6]$/.test(key)) && text.startsWith('data:')) {
       if (text.length <= 2_000_000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(text)) result[key] = text
     } else {
       result[key] = text.slice(0, 500)

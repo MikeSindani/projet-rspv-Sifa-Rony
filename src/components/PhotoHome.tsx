@@ -12,7 +12,7 @@ export function PhotoHome() {
           eventDate: 'Jeudi 24 décembre 2026',
           eventDateIso: '2026-12-24',
           ceremonyVenue: 'Espace Jul Rick House',
-          ceremonyTime: '11h30',
+          ceremonyTime: '13h00',
           receptionVenue: '',
           receptionTime: '',
         }}
@@ -21,7 +21,7 @@ export function PhotoHome() {
             kind: 'civil',
             title: 'Mariage civil',
             date: '2026-12-24',
-            startTime: '11:30',
+            startTime: '13:00',
             venue: 'Espace Jul Rick House',
             address: 'Avenue Abidjan, Plateau Karavia',
             dressCode: 'Fluo Tropicale',

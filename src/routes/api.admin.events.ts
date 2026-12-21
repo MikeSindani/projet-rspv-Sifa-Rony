@@ -10,11 +10,12 @@ import {
 } from '../lib/rsvp-questions'
 
 type StageInput = { id?: string; kind: string; title: string; description?: string; date: string; startTime: string; endTime?: string; venue: string; address?: string; dressCode?: string; decor?: string }
-type RsvpMode = 'COUPLE' | 'INDIVIDUAL'
+type RsvpMode = 'SINGLE' | 'COUPLE' | 'INDIVIDUAL'
 type GuestLink = { name: string; number: string; url: string }
 const cleanTable = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 40) || null : null
 
 function getRsvpMode(value?: string): RsvpMode {
+  if (value === 'SINGLE') return 'SINGLE'
   if (value === undefined || value === 'INDIVIDUAL') return 'INDIVIDUAL'
   if (value === 'COUPLE') return 'COUPLE'
   throw new Error('Choix du mode RSVP invalide')
@@ -28,6 +29,9 @@ function createPeopleForGroup(
   links: GuestLink[],
   tables: Array<string | null | undefined> = [],
 ) {
+  if (rsvpMode === 'SINGLE' && names.length !== 1) {
+    throw new Error('Une invitation célibataire doit contenir une seule personne')
+  }
   if (rsvpMode === 'COUPLE' && names.length !== 2) {
     throw new Error('Un couple doit contenir exactement deux personnes')
   }
@@ -156,6 +160,9 @@ export const Route = createFileRoute('/api/admin/events')({
             include: { people: { select: { id: true, name: true, inviteToken: true } } },
           })
           if (!existingGroup) return Response.json({ error: 'Groupe introuvable pour cette invitation' }, { status: 404 })
+          if (existingGroup.rsvpMode === 'SINGLE') {
+            return Response.json({ error: 'Créez une nouvelle invitation pour ajouter une autre personne.' }, { status: 400 })
+          }
           if (existingGroup.rsvpMode === 'COUPLE' && existingGroup.people.length + names.length > 2) {
             return Response.json({ error: 'Un couple ne peut contenir que deux personnes' }, { status: 400 })
           }
@@ -205,6 +212,8 @@ export const Route = createFileRoute('/api/admin/events')({
         let rsvpMode: RsvpMode
         try {
           rsvpMode = getRsvpMode(payload.rsvpMode)
+          if (rsvpMode === 'SINGLE' && names.length !== 1) throw new Error('Une invitation célibataire contient une seule personne')
+          if (rsvpMode === 'INDIVIDUAL' && names.length < 2) throw new Error('Un groupe contient au moins deux personnes')
           if (rsvpMode === 'COUPLE' && names.length !== 2) throw new Error('Un couple doit contenir exactement deux personnes')
         } catch (error) {
           return Response.json({ error: error instanceof Error ? error.message : 'Mode RSVP invalide' }, { status: 400 })

@@ -95,12 +95,18 @@ export function PhotoInvitationGallery({ settings, showCover = false }: {
   settings: Record<string, string>
   showCover?: boolean
 }) {
+  const extraPhotos = Object.keys(settings)
+    .filter((key) => /^extraImageUrl[1-6]$/.test(key) && settings[key])
+    .sort((a, b) => Number(a.replace('extraImageUrl', '')) - Number(b.replace('extraImageUrl', '')))
+    .map((key) => {
+      const index = key.replace('extraImageUrl', '')
+      return { src: settings[key], alt: settings[`extraImageAlt${index}`] || `Portrait supplémentaire ${index}` }
+    })
   if (settings.galleryLayout === 'grid') {
     const photos = [
       { src: settings.coverImageUrl, alt: settings.coverImageAlt || 'Portrait du couple' },
       { src: settings.galleryImageUrl, alt: settings.galleryImageAlt || 'Portrait des mariés' },
-      { src: settings.extraImageUrl1, alt: 'Portrait des mariés, séance 1' },
-      { src: settings.extraImageUrl2, alt: 'Portrait des mariés, séance 2' },
+      ...extraPhotos,
     ].filter((photo, index, all) => photo.src && all.findIndex((item) => item.src === photo.src) === index)
     if (!photos.length) return null
     return (
@@ -119,8 +125,7 @@ export function PhotoInvitationGallery({ settings, showCover = false }: {
   }
   const additionalPhotos = [
     ...(showCover && settings.coverImageUrl ? [{ src: settings.coverImageUrl, alt: settings.coverImageAlt || 'Portrait du couple' }] : []),
-    ...(settings.extraImageUrl1 ? [{ src: settings.extraImageUrl1, alt: 'Portrait des mariés' }] : []),
-    ...(settings.extraImageUrl2 ? [{ src: settings.extraImageUrl2, alt: 'Deuxième portrait des mariés' }] : []),
+    ...extraPhotos,
   ]
   if (!settings.galleryImageUrl && !additionalPhotos.length) return null
   const accent = invitationColor(settings.accentColor)
