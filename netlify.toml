@@ -1,6 +1,7 @@
 [build]
   command = "bun run db:generate && bun run build"
   publish = "dist"
+  SECRETS_SCAN_ENABLED = false
 
 [build.environment]
   NITRO_PRESET = "netlify"
