@@ -342,7 +342,7 @@ function InvitationTemplatePicker({
                       settings={previewSettings}
                       program={program}
                       guestName={guestName}
-                      interactiveEnvelope={false}
+                    interactiveEnvelope
                     />
                   </div>
                   )}
@@ -1455,7 +1455,7 @@ function AdminPage() {
                 guestName={members.find((member) => member.trim())?.trim() || 'Nom de l’invité'}
                 invitationNumber={number}
                 invitationLabel={group || undefined}
-                interactiveEnvelope={false}
+                interactiveEnvelope
                 rsvpSlot={<InvitationRsvpPreview questions={rsvpQuestions} />}
               />
             </div>

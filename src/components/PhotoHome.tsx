@@ -28,7 +28,6 @@ export function PhotoHome() {
             description: 'Célébration de l’union civile',
           },
         ]}
-        interactiveEnvelope={false}
         showRsvp={false}
       />
     </>
