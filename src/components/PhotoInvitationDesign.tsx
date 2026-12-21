@@ -2,14 +2,7 @@ import { useRef } from 'react'
 import { ArrowRight, CalendarDays, Check, Clock3, Expand, MapPin, X } from 'lucide-react'
 import type { SifaRonyStage } from './SifaRonyTemplate'
 import { invitationColor } from '../lib/invitation-color'
-
-function displayDate(value?: string) {
-  if (!value) return ''
-  const date = new Date(`${value}T12:00:00`)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('fr-FR', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  })
-}
+import { eventDateIso, eventPrimaryStage, formatEventDay } from '../lib/event-date'
 
 function PhotoZoom({ src, alt, className, imageClassName }: {
   src: string
@@ -42,8 +35,8 @@ export function PhotoInvitationHero({
   onConfirm?: () => void
 }) {
   const names = settings.coupleNames || settings.eventTitle || 'Les mariés'
-  const mainStage = program.find((stage) => stage.kind === 'religious') ?? program[0]
-  const date = displayDate(mainStage?.date || settings.eventDateIso) || settings.eventDate || 'Date à préciser'
+  const mainStage = eventPrimaryStage(settings, program)
+  const date = formatEventDay(eventDateIso(settings, program)) || 'Date à préciser'
   const venue = mainStage?.venue || settings.ceremonyVenue || settings.city || 'Lieu à préciser'
   const time = mainStage?.startTime || settings.ceremonyTime
   const accent = invitationColor(settings.accentColor)

@@ -23,6 +23,7 @@ import { FloatingPetals } from '../components/FloatingPetals'
 import { DEFAULT_INVITATION_COLOR, invitationColor } from '../lib/invitation-color'
 import { PhotoInvitationHero, PhotoInvitationGallery } from './PhotoInvitationDesign'
 import { googleMapsUrl, mapsSearchUrl } from '../lib/maps-location'
+import { eventDateIso as getEventDateIso, eventPrimaryStage, formatEventDay } from '../lib/event-date'
 
 export type SifaRonyStage = {
   id?: string
@@ -60,10 +61,6 @@ function coupleInitials(coupleNames: string) {
     .map((name) => name.trim().charAt(0).toUpperCase())
     .filter(Boolean)
   return initials.length ? initials.join(' & ') : 'S & R'
-}
-
-function primaryEventStage(program: SifaRonyStage[]) {
-  return program.find((stage) => stage.kind === 'religious') ?? program[0]
 }
 
 function formatEventDate(date: string) {
@@ -104,15 +101,8 @@ export function SifaRonyTemplate({
   const autoScrollRafRef = useRef<number | null>(null)
   const coupleNames = settings.coupleNames || settings.eventTitle || 'Sifa & Rony'
   const accentColor = invitationColor(settings.accentColor)
-  const mainStage = primaryEventStage(program)
-  const eventDateIso = mainStage ? mainStage.date : settings.eventDateIso || ''
-  const eventDate = eventDateIso
-    ? settings.eventDateIso === eventDateIso && settings.eventDate
-      ? settings.eventDate
-      : eventDateIso.split('-').reverse().join(' • ')
-    : mainStage
-      ? 'Date à préciser'
-      : settings.eventDate || 'Date à préciser'
+  const eventDateIso = getEventDateIso(settings, program)
+  const eventDate = formatEventDay(eventDateIso) || 'Date à préciser'
 
   // Gestion du défilement automatique doux et majestueux
   const stopAutoScroll = useCallback(() => {
@@ -761,15 +751,9 @@ function HeroCard({
   onConfirm?: () => void
 }) {
   const title = settings.coupleNames || settings.eventTitle || 'Sifa & Rony'
-  const mainStage = primaryEventStage(program)
-  const eventDateIso = mainStage ? mainStage.date : settings.eventDateIso || ''
-  const dateDisplay = eventDateIso
-    ? settings.eventDateIso === eventDateIso && settings.eventDate
-      ? settings.eventDate
-      : formatEventDate(eventDateIso)
-    : mainStage
-      ? 'Date à préciser'
-      : settings.eventDate || 'Date à préciser'
+  const mainStage = eventPrimaryStage(settings, program)
+  const eventDateIso = getEventDateIso(settings, program)
+  const dateDisplay = formatEventDay(eventDateIso) || 'Date à préciser'
   const cityDisplay = settings.city || 'Lubumbashi, RDC'
   const welcomeDisplay =
     settings.welcomeText ||
@@ -778,7 +762,7 @@ function HeroCard({
     ? [eventDateIso.slice(8, 10), eventDateIso.slice(5, 7), eventDateIso.slice(2, 4)]
     : ['—', '—', '—']
   const reception = program.find((stage) => stage.kind === 'reception')
-  const featuredStage = reception ?? mainStage
+  const featuredStage = mainStage ?? reception
   const displayTime = featuredStage?.startTime || settings.ceremonyTime || 'Heure à préciser'
   const displayVenue = featuredStage?.venue || settings.ceremonyVenue || 'Lieu à préciser'
   const displayAddress = featuredStage?.address || cityDisplay
@@ -963,8 +947,8 @@ function CountdownSection({
   settings: Record<string, string>
   program: SifaRonyStage[]
 }) {
-  const mainStage = primaryEventStage(program)
-  const iso = mainStage ? mainStage.date : settings.eventDateIso || ''
+  const mainStage = eventPrimaryStage(settings, program)
+  const iso = getEventDateIso(settings, program)
   const startTime = normalizeEventTime(mainStage ? mainStage.startTime : settings.ceremonyTime)
   const dateValue = new Date(`${iso}T00:00:00.000Z`)
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(iso)
@@ -1091,7 +1075,7 @@ function ReceptionSection({
     border: `1px solid color-mix(in srgb, ${invitationColor(settings.accentColor)} 24%, transparent)`,
     boxShadow: '0 2px 0 rgba(255,255,255,0.6) inset, 0 16px 40px rgba(80,45,10,0.1)',
   }
-  const mainDate = primaryEventStage(program)?.date
+  const mainDate = getEventDateIso(settings, program)
 
   return (
     <section className="mx-auto max-w-3xl px-4 py-10">
@@ -1106,7 +1090,7 @@ function ReceptionSection({
           className="mt-2 font-serif font-light uppercase text-[#231f20]"
           style={{ fontSize: 'clamp(1.6rem,5vw,2.4rem)', letterSpacing: '0.12em' }}
         >
-          {mainDate ? (settings.eventDateIso === mainDate && settings.eventDate ? settings.eventDate : formatEventDate(mainDate)) : settings.eventDate || 'Date à préciser'}
+          {formatEventDay(mainDate) || 'Date à préciser'}
         </h2>
         <div className="mx-auto mt-4 flex items-center justify-center gap-3">
           <div className="h-px w-16 bg-gradient-to-r from-transparent to-[var(--invite-accent)]/50" />
@@ -1626,10 +1610,7 @@ function WeddingFooter({
   program: SifaRonyStage[]
 }) {
   const coupleNames = settings.coupleNames || settings.eventTitle || 'Sifa & Rony'
-  const primaryDate = primaryEventStage(program)?.date
-  const eventDate = primaryDate
-    ? (settings.eventDateIso === primaryDate && settings.eventDate ? settings.eventDate : formatEventDate(primaryDate))
-    : settings.eventDate || 'Date à préciser'
+  const eventDate = formatEventDay(getEventDateIso(settings, program)) || 'Date à préciser'
   const location = settings.city || 'Lubumbashi'
 
   return (

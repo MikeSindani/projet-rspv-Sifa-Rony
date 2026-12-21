@@ -36,6 +36,7 @@ import { invitationTemplates, type InvitationTemplate } from '../lib/templates'
 import { InvitationTemplateRenderer } from '../components/InvitationTemplateRenderer'
 import { StageMapsField } from '../components/StageMapsField'
 import { googleMapsUrl } from '../lib/maps-location'
+import { eventPrimaryStage, formatEventDay, validEventDate } from '../lib/event-date'
 import { isPhotoSetting, TemplatePhotoSettings } from '../components/TemplatePhotoSettings'
 import QRCode from 'qrcode'
 import { RsvpQuestionBuilder } from '../components/RsvpQuestionBuilder'
@@ -173,7 +174,7 @@ const settingLabels: Record<string, string> = {
   coupleNames: 'Noms des mariés',
   eventTitle: 'Titre du faire-part',
   eventDate: 'Date affichée',
-  eventDateIso: 'Date de la cérémonie principale',
+  eventDateIso: 'Date principale affichée sur le faire-part',
   city: 'Ville',
   ceremonyVenue: 'Lieu de cérémonie',
   ceremonyTime: 'Heure de cérémonie',
@@ -594,22 +595,20 @@ function AdminPage() {
     setCopySettings((currentSettings) => settingsForTemplate(selectedTemplate, currentSettings))
   }
 
-  function primaryStageIndex(stages: ProgramStage[]) {
-    const religious = stages.findIndex((stage) => stage.kind === 'religious')
-    return religious >= 0 ? religious : 0
+  function primaryStageIndex(stages: ProgramStage[], settings: Record<string, string> = copySettings) {
+    const stage = eventPrimaryStage(settings, stages)
+    return stage ? stages.indexOf(stage) : 0
   }
 
   function syncProgramSettings(settings: Record<string, string>, stages: ProgramStage[]) {
-    const stage = stages[primaryStageIndex(stages)]
+    const stage = stages[primaryStageIndex(stages, settings)]
     if (!stage) return settings
     const reception = stages.find((item) => item.kind === 'reception')
-    const date = stage.date && !Number.isNaN(new Date(`${stage.date}T12:00:00`).getTime())
-      ? new Date(`${stage.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-      : ''
+    const date = validEventDate(settings.eventDateIso) || validEventDate(stage.date)
     return {
       ...settings,
-      eventDateIso: stage.date || '',
-      eventDate: settings.eventDateIso === stage.date && settings.eventDate ? settings.eventDate : date,
+      eventDateIso: date,
+      eventDate: formatEventDay(date),
       ceremonyVenue: stage.venue || '',
       ceremonyTime: stage.startTime ? stage.startTime.replace(':', 'h') : '',
       ...(reception ? { receptionVenue: reception.venue, receptionTime: reception.startTime.replace(':', 'h') } : {}),
@@ -617,22 +616,38 @@ function AdminPage() {
   }
 
   function changeTemplateSetting(key: string, value: string) {
-    setCopySettings((settings) => ({ ...settings, [key]: value }))
+    setCopySettings((settings) => ({
+      ...settings, [key]: value,
+      ...(key === 'eventDateIso' ? { eventDate: formatEventDay(value) } : {}),
+    }))
+    if (key === 'eventDateIso') {
+      setProgram((stages) => {
+        const index = primaryStageIndex(stages)
+        return stages.map((stage, position) => position === index ? { ...stage, date: value } : stage)
+      })
+      return
+    }
     if (key === 'receptionVenue' || key === 'receptionTime') {
       const next = key === 'receptionTime' ? value.replace(/h/i, ':') : value
         setProgram((stages) => stages.map((stage) => stage.kind === 'reception'
         ? { ...stage, [key === 'receptionVenue' ? 'venue' : 'startTime']: next, ...(key === 'receptionVenue' ? { mapsUrl: '' } : {}) } : stage))
       return
     }
-    const stageKey = key === 'eventDateIso' ? 'date' : key === 'ceremonyVenue' ? 'venue' : key === 'ceremonyTime' ? 'startTime' : null
+    const stageKey = key === 'ceremonyVenue' ? 'venue' : key === 'ceremonyTime' ? 'startTime' : null
     if (stageKey) {
       const next = stageKey === 'startTime' ? value.replace(/h/i, ':') : value
       setProgram((stages) => stages.map((stage, index) => index === primaryStageIndex(stages)
         ? { ...stage, [stageKey]: next, ...(stageKey === 'venue' ? { mapsUrl: '' } : {}) } : stage))
-      if (key === 'eventDateIso') {
-        setCopySettings((settings) => syncProgramSettings(settings, stagesWithDate(program, value)))
-      }
     }
+  }
+
+  function changeProgramStage(id: string, key: keyof ProgramStage, value: string) {
+    if (key === 'date' && validEventDate(value)) {
+      setCopySettings((settings) => ({ ...settings, eventDateIso: value, eventDate: formatEventDay(value) }))
+    }
+    setProgram((stages) => stages.map((item) => item.id === id
+      ? { ...item, [key]: value, ...((key === 'venue' || key === 'address') ? { mapsUrl: '' } : {}) }
+      : item))
   }
 
   function visibleTemplateSetting(key: string) {
@@ -643,9 +658,6 @@ function AdminPage() {
     return template !== 'sifa-rony-photo' || !isPhotoSetting(key)
   }
 
-  function stagesWithDate(stages: ProgramStage[], date: string) {
-    return stages.map((stage, index) => index === primaryStageIndex(stages) ? { ...stage, date } : stage)
-  }
 
   function openTemplatePreview(slug: string) {
     const selectedTemplate = invitationTemplates.find((item) => item.slug === slug)
@@ -1863,16 +1875,15 @@ function AdminPage() {
                           <input
                             type="date"
                             value={stage.date}
-                            onChange={(e) =>
-                              setProgram(
-                                program.map((x) =>
-                                  x.id === stage.id ? { ...x, date: e.target.value } : x,
-                                ),
-                              )
-                            }
+                            onChange={(e) => changeProgramStage(stage.id, 'date', e.target.value)}
                             className={`${field} mt-1`}
                           />
                         </label>
+                        <button type="button" disabled={!validEventDate(stage.date)}
+                          onClick={() => setCopySettings((settings) => ({ ...settings, eventDateIso: stage.date, eventDate: formatEventDay(stage.date) }))}
+                          className="text-left text-xs font-semibold text-[#9d1a27] disabled:opacity-40">
+                          Utiliser cette date sur le faire-part
+                        </button>
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <label className="text-xs font-medium text-[#665258]">
@@ -2209,7 +2220,7 @@ function AdminPage() {
                 <p className="mt-1 text-sm text-[#7b6e71]">Modèle : {invitationTemplates.find((t) => t.slug === currentInvitation.template)?.name ?? currentInvitation.template}</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => { setTemplate(currentInvitation.template); setCopySettings(currentInvitation.settings); setSection('Modifier invitation') }} className={button}><Settings size={15} /> Modifier cette invitation</button>
+                <button onClick={() => { setTemplate(currentInvitation.template); setCopySettings(syncProgramSettings(currentInvitation.settings, current.program)); setSection('Modifier invitation') }} className={button}><Settings size={15} /> Modifier cette invitation</button>
                 <button type="button" disabled={deleteBusyId === `invitation:${currentInvitation.id}`} onClick={() => deleteRecord('invitation', currentInvitation.id, currentInvitation.name)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `invitation:${currentInvitation.id}` ? 'Suppression…' : 'Supprimer'}</button>
               </div>
             </div>
@@ -2399,7 +2410,7 @@ function AdminPage() {
             </section>
           </section>
         ) : section === 'Modifier invitation' && current ? (
-          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>visibleTemplateSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>changeTemplateSetting(key,next))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>setProgram(program.map(x=>x.id===stage.id?{...x,[key]:e.target.value,...(key==='venue'||key==='address'?{mapsUrl:''}:{})}:x))} className={`${field} mt-1`}/></label>)}<StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city} onChange={mapsUrl=>setProgram(stages=>stages.map(item=>item.id===stage.id?{...item,mapsUrl}:item))}/></div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
+          <form onSubmit={updateInvitation} className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><button type="button" onClick={()=>setSection('Détail événement')} className="text-xs font-semibold text-[#8c2935]">← Retour à l’invitation</button><h2 className="mt-2 text-2xl font-semibold">Configurer l’invitation</h2><p className="mt-1 text-sm text-[#7b6e71]">Le template s’applique à cette invitation ; le programme et le formulaire RSVP sont partagés par l’événement.</p></div><button className={button}>Enregistrer les modifications</button></div><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Modèle<select value={template} onChange={e=>{const next=invitationTemplates.find(t=>t.slug===e.target.value);if(next){selectTemplate(next)}}} className={`${field} mt-1.5`}>{invitationTemplates.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label>{Object.entries(copySettings).filter(([key])=>visibleTemplateSetting(key)).map(([key,value])=><label key={key} className="text-sm font-medium">{settingLabels[key]??key}{renderSettingInput(key,value,next=>changeTemplateSetting(key,next))}</label>)}</div>{template==='sifa-rony-photo' && <div className="mt-4"><TemplatePhotoSettings key={template} settings={copySettings} onChange={(key,value)=>setCopySettings(current=>({...current,[key]:value}))}/></div>}</section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Programme de l’événement</h3><p className="mt-1 text-xs text-[#7b6e71]">Chaque étape garde sa date, son lieu, ses horaires et ses indications.</p></div><button type="button" onClick={()=>setProgram([...program,{id:crypto.randomUUID(),kind:'custom',title:'Nouvelle étape',description:'',date:'',startTime:'',endTime:'',venue:'',address:'',dressCode:'',decor:''}])} className={softButton}><Plus size={14}/> Ajouter une étape</button></div><div className="mt-4 space-y-3">{program.map((stage,index)=><div key={stage.id} className="rounded-xl border border-[#f0e7e8] bg-[#fcf9f9] p-4"><div className="mb-3 flex items-center justify-between"><b className="text-sm">Étape {index+1}</b><button type="button" disabled={program.length<=1} onClick={()=>setProgram(program.filter(x=>x.id!==stage.id))} className="text-xs text-rose-700">Retirer</button></div><div className="grid gap-3 sm:grid-cols-2">{([['title','Nom'],['date','Date'],['startTime','Début'],['endTime','Fin'],['venue','Lieu'],['address','Adresse'],['dressCode','Code vestimentaire'],['decor','Décor'],['description','Détails']] as const).map(([key,label])=><label key={key} className="text-xs font-medium">{label}<input type={key==='date'?'date':key==='startTime'||key==='endTime'?'time':'text'} value={stage[key]} onChange={e=>changeProgramStage(stage.id,key,e.target.value)} className={`${field} mt-1`}/></label>)}<button type="button" disabled={!validEventDate(stage.date)} onClick={()=>setCopySettings(settings=>({...settings,eventDateIso:stage.date,eventDate:formatEventDay(stage.date)}))} className="text-left text-xs font-semibold text-[#9d1a27] disabled:opacity-40">Utiliser cette date sur le faire-part</button><StageMapsField value={stage.mapsUrl} venue={stage.venue} address={stage.address} city={copySettings.city} onChange={mapsUrl=>setProgram(stages=>stages.map(item=>item.id===stage.id?{...item,mapsUrl}:item))}/></div></div>)}</div></section><section className="rounded-2xl border border-[#ede6e7] bg-white p-5"><RsvpQuestionBuilder questions={rsvpQuestions} onChange={setRsvpQuestions}/></section><div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setPreview(true)} className={softButton}><Eye size={15}/> Prévisualiser</button><button className={button}>Enregistrer les modifications</button></div></form>
         ) : section === 'Détail invité' && selectedPerson ? (
           <section className="space-y-5 rounded-2xl border border-[#ede6e7] bg-white p-5">
             <button type="button" onClick={() => openGuestList(guestFilter)} className="text-xs font-semibold text-[#8c2935]">← Retour aux invités</button>
