@@ -9,7 +9,6 @@ export function PhotoHome() {
         template={template.slug}
         settings={{
           ...template.settings,
-          galleryLayout: 'grid',
           eventDate: 'Jeudi 24 décembre 2026',
           eventDateIso: '2026-12-24',
           ceremonyVenue: 'Espace Jul Rick House',
