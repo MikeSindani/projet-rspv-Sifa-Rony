@@ -1,4 +1,10 @@
 node_modules
+.bun-cache/
+.vercel/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 .DS_Store
 dist
 dist-ssr
@@ -9,6 +15,10 @@ dist-ssr
 .wrangler
 .output
 .netlify
+.expo
 .vinxi
 __unconfig*
 todos.json
+
+.vercel
+.env*

@@ -412,7 +412,7 @@ export function ReceptionCards() {
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-full bg-[#25D366] p-2 text-white hover:opacity-90 transition"
+                        className="rounded-full bg-[#9d1a27] p-2 text-white hover:opacity-90 transition"
                         title="Message WhatsApp"
                       >
                         <span className="font-sans text-xs font-bold px-0.5">WA</span>

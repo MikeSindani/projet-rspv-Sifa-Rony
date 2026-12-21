@@ -26,6 +26,18 @@
   --seal-gold: #c59b48;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-cream: #1a1a2e;
+    --bg-sand: #16213e;
+    --bg-card: rgba(30, 30, 50, 0.95);
+    --text-dark: #e8e6e3;
+    --text-muted: #a09d9a;
+  }
+  html { color-scheme: dark; }
+  body { background: #111827; color: #e5e7eb; }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -97,6 +109,39 @@ body {
 
 .animate-pulse-subtle {
   animation: pulse-subtle 2.5s infinite ease-in-out;
+}
+
+@media (prefers-color-scheme: dark) {
+  .gather-admin-shell {
+    color-scheme: dark;
+    background: #1b1114 !important;
+    color: #ead9dc !important;
+  }
+
+  .gather-admin-shell [class~="bg-white"],
+  .gather-admin-shell [class*="bg-[#f"],
+  .gather-admin-shell [class*="bg-[#e"],
+  .gather-admin-shell [class*="bg-[#d"] {
+    background-color: #291a1e !important;
+  }
+
+  .gather-admin-shell [class*="border-[#e"],
+  .gather-admin-shell [class*="border-[#d"] {
+    border-color: #493138 !important;
+  }
+
+  .gather-admin-shell [class*="text-[#"] {
+    color: #ead9dc !important;
+  }
+
+  .gather-admin-shell input,
+  .gather-admin-shell textarea,
+  .gather-admin-shell select {
+    color-scheme: dark;
+    background-color: #211518;
+    color: #f7eff1;
+    border-color: #493138;
+  }
 }
 
 

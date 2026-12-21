@@ -20,16 +20,16 @@ import {
   Sparkles,
   Pause,
   Play,
-  Sparkle,
 } from 'lucide-react'
 import { FloatingPetals } from '../components/FloatingPetals'
+import { PhotoHome } from '../components/PhotoHome'
 
-export const Route = createFileRoute('/')({ component: WeddingApp })
+export const Route = createFileRoute('/')({ component: PhotoHome })
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ORCHESTRATEUR PRINCIPAL
    ═══════════════════════════════════════════════════════════════════════════ */
-function WeddingApp() {
+export function WeddingApp() {
   const [phase, setPhase] = useState<'closed' | 'opening' | 'open'>('closed')
   const [isAutoScrolling, setIsAutoScrolling] = useState(false)
   const invitationRef = useRef<HTMLDivElement>(null)
@@ -944,7 +944,7 @@ function ReceptionSection() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-full px-2 py-2 font-bold text-white transition hover:opacity-85 flex items-center text-[10px]"
-                  style={{ background: '#25D366' }}
+                  style={{ background: '#9d1a27' }}
                 >
                   WA
                 </a>
@@ -1182,9 +1182,9 @@ function RsvpSection() {
           <div className="py-8 text-center">
             <div
               className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full"
-              style={{ background: 'rgba(37,211,102,0.12)' }}
+              style={{ background: 'rgba(157,26,39,0.12)' }}
             >
-              <Check className="h-10 w-10 text-[#25D366]" />
+              <Check className="h-10 w-10 text-[#9d1a27]" />
             </div>
             <h3 className="font-serif text-2xl text-[#231f20] mb-2">
               {attending === 'yes' ? 'Merci pour votre confirmation !' : 'Merci de nous avoir prévenus'}
@@ -1211,7 +1211,7 @@ function RsvpSection() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 rounded-xl font-serif text-xs font-bold uppercase tracking-wider text-white shadow transition hover:scale-105"
-                  style={{ background: '#25D366', padding: '0.75rem 1.25rem', letterSpacing: '0.15em' }}
+                  style={{ background: '#9d1a27', padding: '0.75rem 1.25rem', letterSpacing: '0.15em' }}
                 >
                   <MessageSquare className="h-4 w-4" />
                   WhatsApp {c.label}

@@ -1,0 +1,13 @@
+.agents/
+.claude/
+.windsurf/
+.vscode/
+.bun-cache/
+.netlify/
+.output/
+.tanstack/
+dist/
+mobile/
+*.db
+*.db-*
+.env*

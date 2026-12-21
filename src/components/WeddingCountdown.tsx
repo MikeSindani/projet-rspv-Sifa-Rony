@@ -116,7 +116,7 @@ export function WeddingCountdown() {
             onClick={handleShare}
             className="inline-flex items-center gap-2 rounded-full border border-[#231f20]/20 bg-white/70 px-5 py-2.5 text-xs font-serif uppercase tracking-widest text-[#231f20] shadow-sm backdrop-blur transition hover:bg-white hover:scale-105"
           >
-            {copied ? <Check className="h-4 w-4 text-green-600" /> : <Share2 className="h-4 w-4 text-[#a65b32]" />}
+            {copied ? <Check className="h-4 w-4 text-[#9d1a27]" /> : <Share2 className="h-4 w-4 text-[#a65b32]" />}
             <span>{copied ? 'Lien copié !' : 'Partager le faire-part'}</span>
           </button>
         </div>

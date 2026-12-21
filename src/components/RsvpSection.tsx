@@ -144,7 +144,7 @@ export function RsvpSection() {
               {submitted ? (
                 /* Success Screen */
                 <div className="text-center py-8">
-                  <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-[#25D366]/15 text-[#25D366] shadow-inner">
+                  <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-[#9d1a27]/15 text-[#9d1a27] shadow-inner">
                     <CheckCircle className="h-10 w-10" />
                   </div>
 
@@ -193,7 +193,7 @@ export function RsvpSection() {
                         href={`https://wa.me/243970519974?text=${getWhatsAppMessage()}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 font-serif text-xs font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#20bd5a] hover:scale-105"
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#9d1a27] px-4 py-3 font-serif text-xs font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#7f1724] hover:scale-105"
                       >
                         <MessageSquare className="h-4 w-4" />
                         <span>WhatsApp (0970519974)</span>
@@ -203,7 +203,7 @@ export function RsvpSection() {
                         href={`https://wa.me/243972747664?text=${getWhatsAppMessage()}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 font-serif text-xs font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#20bd5a] hover:scale-105"
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#9d1a27] px-4 py-3 font-serif text-xs font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#7f1724] hover:scale-105"
                       >
                         <MessageSquare className="h-4 w-4" />
                         <span>WhatsApp (0972747664)</span>

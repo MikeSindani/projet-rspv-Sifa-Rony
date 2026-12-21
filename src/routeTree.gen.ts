@@ -11,6 +11,19 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ScanRouteImport } from './routes/scan'
+import { Route as ITokenRouteImport } from './routes/i.$token'
+import { Route as ApiAdminCheckinRouteImport } from './routes/api.admin.checkin'
+import { Route as ApiAdminEventsRouteImport } from './routes/api.admin.events'
+import { Route as ApiAdminProfileRouteImport } from './routes/api.admin.profile'
+import { Route as ApiAuthSplatRouteImport } from './routes/api.auth.$'
+import { Route as ApiInvitationsTokenRouteImport } from './routes/api.invitations.$token'
+import { Route as ApiSuperadminBootstrapRouteImport } from './routes/api.superadmin.bootstrap'
+import { Route as ApiSuperadminOrganizersRouteImport } from './routes/api.superadmin.organizers'
+import { Route as ApiSuperadminPinRouteImport } from './routes/api.superadmin.pin'
+import { Route as ApiInvitationsTokenWalletAppleRouteImport } from './routes/api.invitations.$token.wallet.apple'
+import { Route as ApiInvitationsTokenWalletGoogleRouteImport } from './routes/api.invitations.$token.wallet.google'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +35,194 @@ const AboutRoute = AboutRouteImport.update({
   path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScanRoute = ScanRouteImport.update({
+  id: '/scan',
+  path: '/scan',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ITokenRoute = ITokenRouteImport.update({
+  id: '/i/$token',
+  path: '/i/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminCheckinRoute = ApiAdminCheckinRouteImport.update({
+  id: '/api/admin/checkin',
+  path: '/api/admin/checkin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminEventsRoute = ApiAdminEventsRouteImport.update({
+  id: '/api/admin/events',
+  path: '/api/admin/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminProfileRoute = ApiAdminProfileRouteImport.update({
+  id: '/api/admin/profile',
+  path: '/api/admin/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiInvitationsTokenRoute = ApiInvitationsTokenRouteImport.update({
+  id: '/api/invitations/$token',
+  path: '/api/invitations/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSuperadminBootstrapRoute = ApiSuperadminBootstrapRouteImport.update({
+  id: '/api/superadmin/bootstrap',
+  path: '/api/superadmin/bootstrap',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSuperadminOrganizersRoute = ApiSuperadminOrganizersRouteImport.update({
+  id: '/api/superadmin/organizers',
+  path: '/api/superadmin/organizers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSuperadminPinRoute = ApiSuperadminPinRouteImport.update({
+  id: '/api/superadmin/pin',
+  path: '/api/superadmin/pin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiInvitationsTokenWalletAppleRoute =
+  ApiInvitationsTokenWalletAppleRouteImport.update({
+    id: '/wallet/apple',
+    path: '/wallet/apple',
+    getParentRoute: () => ApiInvitationsTokenRoute,
+  } as any)
+const ApiInvitationsTokenWalletGoogleRoute =
+  ApiInvitationsTokenWalletGoogleRouteImport.update({
+    id: '/wallet/google',
+    path: '/wallet/google',
+    getParentRoute: () => ApiInvitationsTokenRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRoute
+  '/scan': typeof ScanRoute
+  '/i/$token': typeof ITokenRoute
+  '/api/admin/checkin': typeof ApiAdminCheckinRoute
+  '/api/admin/events': typeof ApiAdminEventsRoute
+  '/api/admin/profile': typeof ApiAdminProfileRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/invitations/$token': typeof ApiInvitationsTokenRouteWithChildren
+  '/api/superadmin/bootstrap': typeof ApiSuperadminBootstrapRoute
+  '/api/superadmin/organizers': typeof ApiSuperadminOrganizersRoute
+  '/api/superadmin/pin': typeof ApiSuperadminPinRoute
+  '/api/invitations/$token/wallet/apple': typeof ApiInvitationsTokenWalletAppleRoute
+  '/api/invitations/$token/wallet/google': typeof ApiInvitationsTokenWalletGoogleRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRoute
+  '/scan': typeof ScanRoute
+  '/i/$token': typeof ITokenRoute
+  '/api/admin/checkin': typeof ApiAdminCheckinRoute
+  '/api/admin/events': typeof ApiAdminEventsRoute
+  '/api/admin/profile': typeof ApiAdminProfileRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/invitations/$token': typeof ApiInvitationsTokenRouteWithChildren
+  '/api/superadmin/bootstrap': typeof ApiSuperadminBootstrapRoute
+  '/api/superadmin/organizers': typeof ApiSuperadminOrganizersRoute
+  '/api/superadmin/pin': typeof ApiSuperadminPinRoute
+  '/api/invitations/$token/wallet/apple': typeof ApiInvitationsTokenWalletAppleRoute
+  '/api/invitations/$token/wallet/google': typeof ApiInvitationsTokenWalletGoogleRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRoute
+  '/scan': typeof ScanRoute
+  '/i/$token': typeof ITokenRoute
+  '/api/admin/checkin': typeof ApiAdminCheckinRoute
+  '/api/admin/events': typeof ApiAdminEventsRoute
+  '/api/admin/profile': typeof ApiAdminProfileRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/invitations/$token': typeof ApiInvitationsTokenRouteWithChildren
+  '/api/superadmin/bootstrap': typeof ApiSuperadminBootstrapRoute
+  '/api/superadmin/organizers': typeof ApiSuperadminOrganizersRoute
+  '/api/superadmin/pin': typeof ApiSuperadminPinRoute
+  '/api/invitations/$token/wallet/apple': typeof ApiInvitationsTokenWalletAppleRoute
+  '/api/invitations/$token/wallet/google': typeof ApiInvitationsTokenWalletGoogleRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/about'
+  fullPaths:
+    | '/'
+    | '/about'
+    | '/admin'
+    | '/scan'
+    | '/i/$token'
+    | '/api/admin/checkin'
+    | '/api/admin/events'
+    | '/api/admin/profile'
+    | '/api/auth/$'
+    | '/api/invitations/$token'
+    | '/api/superadmin/bootstrap'
+    | '/api/superadmin/organizers'
+    | '/api/superadmin/pin'
+    | '/api/invitations/$token/wallet/apple'
+    | '/api/invitations/$token/wallet/google'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about'
-  id: '__root__' | '/' | '/about'
+  to:
+    | '/'
+    | '/about'
+    | '/admin'
+    | '/scan'
+    | '/i/$token'
+    | '/api/admin/checkin'
+    | '/api/admin/events'
+    | '/api/admin/profile'
+    | '/api/auth/$'
+    | '/api/invitations/$token'
+    | '/api/superadmin/bootstrap'
+    | '/api/superadmin/organizers'
+    | '/api/superadmin/pin'
+    | '/api/invitations/$token/wallet/apple'
+    | '/api/invitations/$token/wallet/google'
+  id:
+    | '__root__'
+    | '/'
+    | '/about'
+    | '/admin'
+    | '/scan'
+    | '/i/$token'
+    | '/api/admin/checkin'
+    | '/api/admin/events'
+    | '/api/admin/profile'
+    | '/api/auth/$'
+    | '/api/invitations/$token'
+    | '/api/superadmin/bootstrap'
+    | '/api/superadmin/organizers'
+    | '/api/superadmin/pin'
+    | '/api/invitations/$token/wallet/apple'
+    | '/api/invitations/$token/wallet/google'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  AdminRoute: typeof AdminRoute
+  ScanRoute: typeof ScanRoute
+  ITokenRoute: typeof ITokenRoute
+  ApiAdminCheckinRoute: typeof ApiAdminCheckinRoute
+  ApiAdminEventsRoute: typeof ApiAdminEventsRoute
+  ApiAdminProfileRoute: typeof ApiAdminProfileRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiInvitationsTokenRoute: typeof ApiInvitationsTokenRouteWithChildren
+  ApiSuperadminBootstrapRoute: typeof ApiSuperadminBootstrapRoute
+  ApiSuperadminOrganizersRoute: typeof ApiSuperadminOrganizersRoute
+  ApiSuperadminPinRoute: typeof ApiSuperadminPinRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +241,127 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scan': {
+      id: '/scan'
+      path: '/scan'
+      fullPath: '/scan'
+      preLoaderRoute: typeof ScanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/i/$token': {
+      id: '/i/$token'
+      path: '/i/$token'
+      fullPath: '/i/$token'
+      preLoaderRoute: typeof ITokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/checkin': {
+      id: '/api/admin/checkin'
+      path: '/api/admin/checkin'
+      fullPath: '/api/admin/checkin'
+      preLoaderRoute: typeof ApiAdminCheckinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/events': {
+      id: '/api/admin/events'
+      path: '/api/admin/events'
+      fullPath: '/api/admin/events'
+      preLoaderRoute: typeof ApiAdminEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/profile': {
+      id: '/api/admin/profile'
+      path: '/api/admin/profile'
+      fullPath: '/api/admin/profile'
+      preLoaderRoute: typeof ApiAdminProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/invitations/$token': {
+      id: '/api/invitations/$token'
+      path: '/api/invitations/$token'
+      fullPath: '/api/invitations/$token'
+      preLoaderRoute: typeof ApiInvitationsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/superadmin/bootstrap': {
+      id: '/api/superadmin/bootstrap'
+      path: '/api/superadmin/bootstrap'
+      fullPath: '/api/superadmin/bootstrap'
+      preLoaderRoute: typeof ApiSuperadminBootstrapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/superadmin/organizers': {
+      id: '/api/superadmin/organizers'
+      path: '/api/superadmin/organizers'
+      fullPath: '/api/superadmin/organizers'
+      preLoaderRoute: typeof ApiSuperadminOrganizersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/superadmin/pin': {
+      id: '/api/superadmin/pin'
+      path: '/api/superadmin/pin'
+      fullPath: '/api/superadmin/pin'
+      preLoaderRoute: typeof ApiSuperadminPinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/invitations/$token/wallet/apple': {
+      id: '/api/invitations/$token/wallet/apple'
+      path: '/wallet/apple'
+      fullPath: '/api/invitations/$token/wallet/apple'
+      preLoaderRoute: typeof ApiInvitationsTokenWalletAppleRouteImport
+      parentRoute: typeof ApiInvitationsTokenRoute
+    }
+    '/api/invitations/$token/wallet/google': {
+      id: '/api/invitations/$token/wallet/google'
+      path: '/wallet/google'
+      fullPath: '/api/invitations/$token/wallet/google'
+      preLoaderRoute: typeof ApiInvitationsTokenWalletGoogleRouteImport
+      parentRoute: typeof ApiInvitationsTokenRoute
+    }
   }
 }
+
+interface ApiInvitationsTokenRouteChildren {
+  ApiInvitationsTokenWalletAppleRoute: typeof ApiInvitationsTokenWalletAppleRoute
+  ApiInvitationsTokenWalletGoogleRoute: typeof ApiInvitationsTokenWalletGoogleRoute
+}
+
+const ApiInvitationsTokenRouteChildren: ApiInvitationsTokenRouteChildren = {
+  ApiInvitationsTokenWalletAppleRoute: ApiInvitationsTokenWalletAppleRoute,
+  ApiInvitationsTokenWalletGoogleRoute: ApiInvitationsTokenWalletGoogleRoute,
+}
+
+const ApiInvitationsTokenRouteWithChildren =
+  ApiInvitationsTokenRoute._addFileChildren(ApiInvitationsTokenRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  AdminRoute: AdminRoute,
+  ScanRoute: ScanRoute,
+  ITokenRoute: ITokenRoute,
+  ApiAdminCheckinRoute: ApiAdminCheckinRoute,
+  ApiAdminEventsRoute: ApiAdminEventsRoute,
+  ApiAdminProfileRoute: ApiAdminProfileRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiInvitationsTokenRoute: ApiInvitationsTokenRouteWithChildren,
+  ApiSuperadminBootstrapRoute: ApiSuperadminBootstrapRoute,
+  ApiSuperadminOrganizersRoute: ApiSuperadminOrganizersRoute,
+  ApiSuperadminPinRoute: ApiSuperadminPinRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

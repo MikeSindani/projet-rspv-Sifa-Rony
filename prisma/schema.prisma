@@ -1,0 +1,190 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Better Auth compatible user and session records.
+model User {
+  id                  String    @id
+  name                String
+  email               String    @unique
+  emailVerified       Boolean   @default(false)
+  image               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  sessions            Session[]
+  accounts            Account[]
+  ownedEvents         Event[]   @relation("EventOwner")
+  checkIns            CheckIn[] @relation("Scanner")
+  role                String    @default("ORGANIZER")
+  maxEvents           Int       @default(1)
+  accessStatus        String    @default("ACTIVE")
+  manualPaymentStatus String    @default("UNPAID")
+  manualPaymentNote   String    @default("")
+  manualAccessUntil   DateTime?
+  templateAccess      TemplateAccess[]
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  @@unique([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Event {
+  id            String   @id @default(cuid())
+  isActive      Boolean  @default(true)
+  slug          String   @unique
+  name          String
+  eventType     String   @default("wedding")
+  template      String   @default("classic")
+  settings      String   @default("{}")
+  rsvpQuestions String   @default("[]")
+  ownerId       String
+  owner         User     @relation("EventOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  groups        InvitationGroup[]
+  invitations   Invitation[]
+  program       EventStage[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Invitation {
+  id          String   @id @default(cuid())
+  name        String
+  template    String   @default("classic")
+  settings    String   @default("{}")
+  eventId     String
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  groups      InvitationGroup[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([eventId, createdAt])
+}
+
+model EventStage {
+  id          String   @id @default(cuid())
+  eventId     String
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind        String   @default("custom")
+  title       String
+  description String   @default("")
+  date        String
+  startTime   String
+  endTime     String   @default("")
+  venue       String
+  address     String   @default("")
+  dressCode   String   @default("")
+  decor       String   @default("")
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([eventId, position])
+}
+
+model InvitationTemplate {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String   @default("")
+  preview     String   @default("")
+  active      Boolean  @default(true)
+  baseSettings String @default("{}")
+  grants      TemplateAccess[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model TemplateAccess {
+  id         String @id @default(cuid())
+  userId     String
+  templateId String
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template   InvitationTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  @@unique([userId, templateId])
+}
+
+model InvitationGroup {
+  id        String   @id @default(cuid())
+  number    String
+  label     String
+  maxGuests Int      @default(1)
+  rsvpMode  String   @default("INDIVIDUAL")
+  table     String?
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  invitationId String?
+  invitation Invitation? @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  people    InvitedPerson[]
+  @@unique([eventId, number])
+}
+
+model InvitedPerson {
+  id          String   @id @default(cuid())
+  name        String
+  tokenHash   String   @unique
+  inviteToken String?
+  groupId     String
+  group       InvitationGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  response    RSVPResponse?
+  checkIn     CheckIn?
+}
+
+model RSVPResponse {
+  id                 String   @id @default(cuid())
+  personId           String   @unique
+  person             InvitedPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+  status             String
+  attendingEvents    String   @default("[]")
+  customAnswers      String   @default("{}")
+  dietaryPreference String?
+  allergies          String?
+  drinkPreference    String?
+  message            String?
+  updatedAt          DateTime @updatedAt
+}
+
+model CheckIn {
+  id        String   @id @default(cuid())
+  personId  String   @unique
+  person    InvitedPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+  scannedAt DateTime @default(now())
+  scannedBy String?
+  scanner   User?    @relation("Scanner", fields: [scannedBy], references: [id], onDelete: SetNull)
+}
