@@ -47,6 +47,7 @@ export type SifaRonyTemplateProps = {
   interactiveEnvelope?: boolean
   photoEdition?: boolean
   rsvpSlot?: React.ReactNode
+  showRsvp?: boolean
   onConfirm?: () => void
 }
 
@@ -90,6 +91,7 @@ export function SifaRonyTemplate({
   interactiveEnvelope = true,
   photoEdition = false,
   rsvpSlot,
+  showRsvp = true,
   onConfirm,
 }: SifaRonyTemplateProps) {
   const [phase, setPhase] = useState<'closed' | 'opening' | 'open'>(
@@ -240,6 +242,7 @@ export function SifaRonyTemplate({
             invitationLabel={invitationLabel}
             rsvpStatus={rsvpStatus}
             rsvpSlot={rsvpSlot}
+            showRsvp={showRsvp}
             onConfirm={onConfirm}
           />
         </div>
@@ -678,6 +681,7 @@ function InvitationPage({
   invitationLabel,
   rsvpStatus,
   rsvpSlot,
+  showRsvp,
   onConfirm,
 }: {
   settings: Record<string, string>
@@ -688,6 +692,7 @@ function InvitationPage({
   invitationLabel?: string
   rsvpStatus?: string
   rsvpSlot?: React.ReactNode
+  showRsvp: boolean
   onConfirm?: () => void
 }) {
   return (
@@ -709,10 +714,10 @@ function InvitationPage({
         rsvpStatus={rsvpStatus}
         onConfirm={onConfirm}
       />}
-      {photoEdition && <PhotoInvitationGallery settings={settings} />}
+      <PhotoInvitationGallery settings={settings} showCover={!photoEdition} />
       <CountdownSection settings={settings} program={program} />
-      <ReceptionSection settings={settings} program={program} />
-      {rsvpSlot ? (
+      <ReceptionSection settings={settings} program={program} showRsvp={showRsvp} />
+      {showRsvp && (rsvpSlot ? (
         <section className="mx-auto max-w-3xl px-4 py-10">
           <div
             className="rounded-[2rem] p-6 sm:p-10 shadow-2xl"
@@ -727,7 +732,7 @@ function InvitationPage({
         </section>
       ) : (
         <RsvpSection />
-      )}
+      ))}
       <WeddingFooter settings={settings} program={program} />
     </div>
   )
@@ -1072,9 +1077,11 @@ function CountdownSection({
 function ReceptionSection({
   settings,
   program,
+  showRsvp,
 }: {
   settings: Record<string, string>
   program: SifaRonyStage[]
+  showRsvp: boolean
 }) {
   const cardStyle = {
     background: 'linear-gradient(162deg, #fdfaf4 0%, #f5ebd5 100%)',
@@ -1198,14 +1205,14 @@ function ReceptionSection({
           <p className="rounded-xl px-3 py-2.5 text-center font-serif text-base font-bold text-[#231f20]">
             {settings.contactName || settings.coupleNames || 'Les organisateurs'}
           </p>
-          <p
+          {showRsvp && <p
             className="mt-2 text-center font-bold uppercase text-[var(--invite-accent)]"
             style={{ fontSize: '0.62rem', letterSpacing: '0.22em' }}
           >
             {settings.rsvpDeadline
               ? `RSVP avant le ${settings.rsvpDeadline}`
               : 'Merci de confirmer votre présence'}
-          </p>
+          </p>}
         </div>
       </div>
     </section>

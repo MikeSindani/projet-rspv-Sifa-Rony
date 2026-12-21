@@ -26,6 +26,7 @@ export function InvitationTemplateRenderer({
   invitationLabel,
   rsvpStatus,
   rsvpSlot,
+  showRsvp,
   interactiveEnvelope,
   onConfirm,
 }: {
@@ -37,6 +38,7 @@ export function InvitationTemplateRenderer({
   invitationLabel?: string
   rsvpStatus?: string
   rsvpSlot?: ReactNode
+  showRsvp?: boolean
   interactiveEnvelope?: boolean
   onConfirm?: () => void
 }) {
@@ -58,6 +60,7 @@ export function InvitationTemplateRenderer({
         rsvpStatus={rsvpStatus}
         interactiveEnvelope={interactiveEnvelope}
         onConfirm={onConfirm}
+        showRsvp={showRsvp}
         rsvpSlot={
           rsvpSlot ?? (
             <p className="text-center font-serif text-[#5e5953]">

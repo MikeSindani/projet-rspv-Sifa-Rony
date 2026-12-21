@@ -91,12 +91,20 @@ export function PhotoInvitationHero({
   )
 }
 
-export function PhotoInvitationGallery({ settings }: { settings: Record<string, string> }) {
-  if (!settings.galleryImageUrl) return null
+export function PhotoInvitationGallery({ settings, showCover = false }: {
+  settings: Record<string, string>
+  showCover?: boolean
+}) {
+  const additionalPhotos = [
+    ...(showCover && settings.coverImageUrl ? [{ src: settings.coverImageUrl, alt: settings.coverImageAlt || 'Portrait du couple' }] : []),
+    ...(settings.extraImageUrl1 ? [{ src: settings.extraImageUrl1, alt: 'Portrait des mariés' }] : []),
+    ...(settings.extraImageUrl2 ? [{ src: settings.extraImageUrl2, alt: 'Deuxième portrait des mariés' }] : []),
+  ]
+  if (!settings.galleryImageUrl && !additionalPhotos.length) return null
   const accent = invitationColor(settings.accentColor)
   return (
     <section className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
-      <div className="grid overflow-hidden rounded-[2rem] border bg-[#f4e8d7] shadow-xl md:grid-cols-[.8fr_1fr]" style={{ borderColor: `color-mix(in srgb, ${accent} 20%, transparent)` }}>
+      {settings.galleryImageUrl && <div className="grid overflow-hidden rounded-[2rem] border bg-[#f4e8d7] shadow-xl md:grid-cols-[.8fr_1fr]" style={{ borderColor: `color-mix(in srgb, ${accent} 20%, transparent)` }}>
         <div className="flex flex-col justify-center px-7 py-8 text-center sm:px-12 md:text-left">
           <p className="font-serif text-[10px] font-semibold uppercase tracking-[.3em]" style={{ color: accent }}>Album du couple</p>
           <h2 className="mt-3 text-4xl leading-none text-[#302321] sm:text-5xl" style={{ fontFamily: "'Alex Brush', cursive" }}>Nos instants</h2>
@@ -106,7 +114,12 @@ export function PhotoInvitationGallery({ settings }: { settings: Record<string, 
         <div className="relative p-3 sm:p-5">
           <PhotoZoom src={settings.galleryImageUrl} alt={settings.galleryImageAlt || 'Deuxième portrait du couple'} className="relative block w-full" imageClassName="mx-auto max-h-[620px] w-full rounded-[1.4rem] object-contain" />
         </div>
-      </div>
+      </div>}
+      {additionalPhotos.length > 0 && <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-5">
+        {additionalPhotos.map((photo) => <PhotoZoom key={photo.src} src={photo.src} alt={photo.alt}
+          className="relative block overflow-hidden rounded-2xl bg-[#f4e8d7] shadow-lg"
+          imageClassName="aspect-[3/4] h-full w-full object-cover object-center" />)}
+      </div>}
     </section>
   )
 }

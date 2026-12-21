@@ -26,8 +26,12 @@ const classicTemplate: InvitationTemplate = {
     accentColor: '#9d1a27',
     contactName: 'Sifa & Rony',
     presentationMode: 'photo',
-    coverImageUrl: '',
-    coverImageAlt: 'Photo des mariés',
+    coverImageUrl: '/templates/photo-classique/portrait-couple.png',
+    coverImageAlt: 'Portrait du couple',
+    galleryImageUrl: '/templates/photo-classique/portrait-salon.png',
+    galleryImageAlt: 'Portrait des mariés dans le salon',
+    extraImageUrl1: '/templates/photo-classique/couverture.png',
+    extraImageUrl2: '/templates/photo-classique/galerie.png',
   },
 }
 
@@ -41,9 +45,9 @@ export const invitationTemplates: InvitationTemplate[] = [
     settings: {
       ...classicTemplate.settings,
       presentationMode: 'photo',
-      coverImageUrl: '/templates/photo-classique/couverture.png',
+      coverImageUrl: '/templates/photo-classique/portrait-couple.png',
       coverImageAlt: 'Portrait du couple',
-      galleryImageUrl: '/templates/photo-classique/galerie.png',
+      galleryImageUrl: '/templates/photo-classique/portrait-salon.png',
       galleryImageAlt: 'Deuxième portrait du couple',
     },
   },
