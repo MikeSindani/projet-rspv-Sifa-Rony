@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   Heart,
-  LayoutDashboard,
   Lock,
   LogOut,
   Mail,
@@ -38,6 +37,7 @@ import { InvitationTemplateRenderer } from '../components/InvitationTemplateRend
 import { StageMapsField } from '../components/StageMapsField'
 import { StageAccessOptions } from '../components/StageAccessOptions'
 import { GuestEditSidebar, type GuestEditValues } from '../components/GuestEditSidebar'
+import { AdminNavigation } from '../components/AdminNavigation'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/table'
 import { googleMapsUrl } from '../lib/maps-location'
 import { eventPrimaryStage, formatEventDay, validEventDate } from '../lib/event-date'
@@ -509,6 +509,16 @@ function AdminPage() {
   const [guestFilter, setGuestFilter] = useState<'all' | 'accepted' | 'pending' | 'arrived' | 'declined'>('all')
   const [creatingForEvent, setCreatingForEvent] = useState('')
   const [section, setSection] = useState('Vue générale')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  useEffect(() => {
+    setSidebarCollapsed(localStorage.getItem('gather-sidebar-collapsed') === 'true')
+  }, [])
+  function toggleSidebar() {
+    setSidebarCollapsed((previous) => {
+      localStorage.setItem('gather-sidebar-collapsed', String(!previous))
+      return !previous
+    })
+  }
   const [notificationReadAt, setNotificationReadAt] = useState(0)
 
   const [eventType, setEventType] = useState('wedding')
@@ -1503,99 +1513,26 @@ function AdminPage() {
 
   return (
     <main className="gather-admin-shell min-h-screen bg-[#f8f5f5] text-[#2d2426] md:flex">
-      <aside className="flex w-full flex-col gap-3 bg-[#4a1018] p-3 text-white md:fixed md:inset-y-0 md:w-[250px] md:gap-0 md:p-5">
-        <a href="/admin" className="flex items-center gap-3 px-2 pt-1 md:mb-9">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f1dfe2] text-[#7f1724]">
-            <Heart size={20} />
-          </span>
-          <span>
-            <b className="block text-lg tracking-tight">Gather</b>
-            <small className="text-[#ead0d4]">Invitation studio</small>
-          </span>
-        </a>
-        <p className="mb-2 hidden px-3 text-[10px] font-bold uppercase tracking-[.2em] text-[#dbadb3] md:block">
-          Workspace
-        </p>
-        <nav className="flex gap-1 overflow-x-auto pb-1 md:block md:space-y-1">
-          {(
-            [
-              [LayoutDashboard, 'Vue générale'],
-              [CalendarDays, 'Événements'],
-              [MailPlus, 'Invitations'],
-              [UsersRound, 'Invités'],
-              [Bell, 'Notifications'],
-              [ScanLine, 'Check-in'],
-              [Settings, 'Paramètres'],
-              ...(accountMeta?.isAdmin ? ([[UsersRound, 'Organisateurs']] as const) : []),
-            ] as const
-          ).map(([Icon, label]) => (
-            <button
-              key={label}
-              onClick={() => navigateSection(label)}
-              className={`flex w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-left text-xs transition md:w-full md:gap-3 md:px-3 md:py-3 md:text-sm ${
-                section === label ||
-                (label === 'Invités' && section === 'Détail invité') ||
-                (label === 'Événements' && section === 'Détail événement') ||
-                (label === 'Invitations' && (['Détail invitation', 'Modifier invitation'].includes(section) || (section === 'Créer une invitation' && Boolean(creatingForEvent))) )
-                  ? 'bg-white/12 font-semibold text-white'
-                  : 'text-[#ead9dc] hover:bg-white/7 hover:text-white'
-              }`}
-            >
-              <Icon size={18} />
-              {label}
-              {label === 'Notifications' && unreadNotifications > 0 && <span className="rounded-full bg-[#f3dce1] px-2 py-0.5 text-xs font-bold text-[#7f1724]">{unreadNotifications}</span>}
-            </button>
-          ))}
-        </nav>
-
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-2.5 md:mt-8 md:p-3">
-          <p className="px-1 text-[10px] font-bold uppercase tracking-[.16em] text-[#dbadb3]">
-            Événement actif
-          </p>
-          <select
-            value={current?.id ?? ''}
-            onChange={(e) => setSelected(e.target.value)}
-            className="mt-2 w-full bg-transparent px-1 py-2 text-sm font-semibold text-white outline-none"
-          >
-            <option className="text-black" value="">
-              Sélectionner
-            </option>
-            {events.map((ev) => (
-              <option className="text-black" key={ev.id} value={ev.id}>
-                {ev.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 md:hidden">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{session.user.name}</p>
-            <p className="truncate text-xs text-[#ead0d4]">{session.user.email}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void signOutOrganizer()}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-[#ead0d4] hover:bg-white/10 hover:text-white"
-          >
-            <LogOut size={14} /> Quitter
-          </button>
-        </div>
-        <div className="mt-auto hidden rounded-2xl border border-white/10 bg-white/5 p-3 md:block">
-          <p className="text-sm font-semibold">{session.user.name}</p>
-          <p className="mt-1 truncate text-xs text-[#dbadb3]">{session.user.email}</p>
-          <button
-            onClick={() => void signOutOrganizer()}
-            className="mt-3 flex items-center gap-2 text-xs text-[#ead9dc] hover:text-white"
-          >
-            <LogOut size={14} /> Se déconnecter
-          </button>
-        </div>
-      </aside>
+      <AdminNavigation collapsed={sidebarCollapsed} onCollapse={toggleSidebar}
+        active={section === 'Détail invité' ? 'Invités'
+          : ['Détail invitation', 'Modifier invitation'].includes(section) || (section === 'Créer une invitation' && Boolean(creatingForEvent)) ? 'Invitations'
+          : section === 'Détail événement' ? 'Événements' : section}
+        isAdmin={Boolean(accountMeta?.isAdmin)} unread={unreadNotifications}
+        events={events} eventId={current?.id ?? ''}
+        onEvent={(id) => {
+          setSelected(id)
+          setSelectedInvitationId('')
+          setSelectedPersonId('')
+          setGuestFilter('all')
+          setQuery('')
+          setShowAddGuest(false)
+        }}
+        user={session.user} onLogout={() => void signOutOrganizer()} onNavigate={navigateSection}
+      />
 
       <section
         id="dashboard-overview"
-        className="min-h-screen flex-1 p-4 sm:p-7 md:ml-[250px] md:px-10 md:py-8"
+        className={`min-h-screen min-w-0 flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-7 md:px-10 md:py-8 transition-[margin] duration-200 ${sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[250px]'}`}
       >
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
