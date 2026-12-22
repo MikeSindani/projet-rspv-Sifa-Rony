@@ -38,6 +38,7 @@ import { StageMapsField } from '../components/StageMapsField'
 import { StageAccessOptions } from '../components/StageAccessOptions'
 import { GuestEditSidebar, type GuestEditValues } from '../components/GuestEditSidebar'
 import { AdminNavigation } from '../components/AdminNavigation'
+import { AdminPreferenceSettings, AdminThemeButton, useAdminPreferences } from '../components/AdminPreferences'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/table'
 import { googleMapsUrl } from '../lib/maps-location'
 import { eventPrimaryStage, formatEventDay, validEventDate } from '../lib/event-date'
@@ -510,6 +511,7 @@ function AdminPage() {
   const [creatingForEvent, setCreatingForEvent] = useState('')
   const [section, setSection] = useState('Vue générale')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const preferences = useAdminPreferences()
   useEffect(() => {
     setSidebarCollapsed(localStorage.getItem('gather-sidebar-collapsed') === 'true')
   }, [])
@@ -1243,7 +1245,7 @@ function AdminPage() {
 
   if (!session && pinUnlocked) {
     return (
-      <main className="gather-admin-shell min-h-screen bg-[#f8f5f5] text-[#2d2426] md:flex">
+      <main data-admin-theme={preferences.resolved} className="gather-admin-shell min-h-screen bg-[#f8f5f5] text-[#2d2426] md:flex">
         <aside className="flex w-full flex-col bg-[#4a1018] p-4 text-white md:fixed md:inset-y-0 md:w-[250px] md:p-5">
           <div className="mb-9 flex items-center gap-3 px-2 pt-1">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f1dfe2] text-[#7f1724]">
@@ -1512,8 +1514,8 @@ function AdminPage() {
   }
 
   return (
-    <main className="gather-admin-shell min-h-screen bg-[#f8f5f5] text-[#2d2426] md:flex">
-      <AdminNavigation collapsed={sidebarCollapsed} onCollapse={toggleSidebar}
+    <main data-admin-theme={preferences.resolved} className="gather-admin-shell min-h-screen bg-[#f8f5f5] text-[#2d2426] md:flex">
+      <AdminNavigation collapsed={sidebarCollapsed} onCollapse={toggleSidebar} position={preferences.position}
         active={section === 'Détail invité' ? 'Invités'
           : ['Détail invitation', 'Modifier invitation'].includes(section) || (section === 'Créer une invitation' && Boolean(creatingForEvent)) ? 'Invitations'
           : section === 'Détail événement' ? 'Événements' : section}
@@ -1532,7 +1534,7 @@ function AdminPage() {
 
       <section
         id="dashboard-overview"
-        className={`min-h-screen min-w-0 flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-7 md:px-10 md:py-8 transition-[margin] duration-200 ${sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[250px]'}`}
+        className={`min-h-screen min-w-0 flex-1 px-4 pt-5 sm:px-7 md:px-10 md:py-8 transition-[margin] duration-200 ${preferences.position === 'bottom' ? 'pb-[calc(4rem+env(safe-area-inset-bottom))]' : 'pb-5'} ${sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[250px]'}`}
       >
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -1546,6 +1548,7 @@ function AdminPage() {
             </h1>
           </div>
           <div className="flex items-center gap-2">
+            <AdminThemeButton dark={preferences.resolved === 'dark'} onToggle={() => preferences.changeTheme(preferences.resolved === 'dark' ? 'light' : 'dark')}/>
             <button type="button" aria-label="Voir les notifications" onClick={() => setSection('Notifications')}
               className="relative rounded-xl border border-[#e9dfe1] bg-white p-2.5 text-[#9d1a27]">
               <Bell size={18}/>
@@ -2689,6 +2692,8 @@ function AdminPage() {
                 Ces réglages concernent votre compte Gather. Pour changer les textes ou le programme, ouvrez votre invitation puis « Modifier le faire-part ».
               </p>
             </div>
+            <AdminPreferenceSettings position={preferences.position} theme={preferences.theme}
+              onPosition={preferences.changePosition} onTheme={preferences.changeTheme}/>
             <section className="rounded-2xl bg-[#faf4f5] p-5">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>

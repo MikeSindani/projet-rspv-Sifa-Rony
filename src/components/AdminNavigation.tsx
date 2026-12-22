@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { TabPosition } from './AdminPreferences'
 import {
   Bell, CalendarDays, Heart, LayoutDashboard, LogOut, MailPlus, MoreHorizontal,
   PanelLeftClose, PanelLeftOpen, ScanLine, Settings, UsersRound, X,
@@ -6,10 +7,11 @@ import {
 
 type EventOption = { id: string; name: string }
 
-export function AdminNavigation({ collapsed, onCollapse, active, isAdmin, unread, events, eventId,
+export function AdminNavigation({ collapsed, onCollapse, position, active, isAdmin, unread, events, eventId,
   onEvent, user, onLogout, onNavigate }: {
   collapsed: boolean
   onCollapse: () => void
+  position: TabPosition
   active: string
   isAdmin: boolean
   unread: number
@@ -37,6 +39,23 @@ export function AdminNavigation({ collapsed, onCollapse, active, isAdmin, unread
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
   }, [more])
+
+  const mobileTabs = <nav aria-label="Navigation mobile" className={position === 'bottom'
+    ? 'fixed inset-x-0 bottom-0 z-40 border-t border-[#eadfe1] bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_#4a101815] md:hidden'
+    : 'border-t border-[#eadfe1]'}>
+    <div className="grid grid-cols-5">
+      {primary.map(([Icon, label]) => <button key={label} type="button" onClick={() => go(label)}
+        aria-label={label} title={label} aria-current={active === label ? 'page' : undefined}
+        className={`flex min-h-12 items-center justify-center py-2 ${active === label ? 'text-[#9d1a27]' : 'text-[#77666b]'}`}>
+        <Icon size={21}/>
+      </button>)}
+      <button type="button" onClick={() => setMore(true)} aria-label="Autres rubriques" title="Autres rubriques" aria-expanded={more}
+        className={`relative flex min-h-12 items-center justify-center py-2 ${secondary.some(([, label]) => label === active) ? 'text-[#9d1a27]' : 'text-[#77666b]'}`}>
+        <MoreHorizontal size={21}/>
+        {unread > 0 && <i className="absolute right-[32%] top-2 h-2 w-2 rounded-full bg-[#9d1a27]"/>}
+      </button>
+    </div>
+  </nav>
 
   return <>
     <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col overflow-y-auto bg-[#4a1018] text-white transition-[width] duration-200 md:flex ${collapsed ? 'w-[72px] p-2' : 'w-[250px] p-5'}`}>
@@ -75,22 +94,16 @@ export function AdminNavigation({ collapsed, onCollapse, active, isAdmin, unread
         </button>
       </div>
     </aside>
-    <nav aria-label="Navigation mobile" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#eadfe1] bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_#4a101815] md:hidden">
-      <div className="grid grid-cols-5">
-        {primary.map(([Icon, label]) => <button key={label} type="button" onClick={() => go(label)}
-          aria-current={active === label ? 'page' : undefined}
-          className={`flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] font-medium ${active === label ? 'text-[#9d1a27]' : 'text-[#77666b]'}`}>
-          <Icon size={20}/><span>{label}</span>
-        </button>)}
-        <button type="button" onClick={() => setMore(true)} aria-expanded={more}
-          className={`relative flex min-h-16 flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium ${secondary.some(([, label]) => label === active) ? 'text-[#9d1a27]' : 'text-[#77666b]'}`}>
-          <MoreHorizontal size={20}/><span>Plus</span>
-          {unread > 0 && <i className="absolute right-3 top-2 h-2 w-2 rounded-full bg-[#9d1a27]"/>}
-        </button>
-      </div>
-    </nav>
-    {more && <div className="fixed inset-0 z-50 flex items-end bg-black/40 md:hidden" onMouseDown={(e) => { if (e.target === e.currentTarget) setMore(false) }}>
-      <section role="dialog" aria-modal="true" aria-label="Autres rubriques" className="w-full rounded-t-2xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-[#34272a]">
+    <header className="sticky top-0 z-40 bg-white shadow-sm md:hidden">
+      <button type="button" onClick={() => go('Vue générale')} className="flex items-center gap-2 px-4 py-2" aria-label="Gather, accueil">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#4a1018] text-white"><Heart size={18}/></span>
+        <span className="font-semibold">Gather</span>
+      </button>
+      {position === 'top' && mobileTabs}
+    </header>
+    {position === 'bottom' && mobileTabs}
+    {more && <div className={`fixed inset-0 z-50 flex bg-black/40 md:hidden ${position === 'top' ? 'items-start' : 'items-end'}`} onMouseDown={(e) => { if (e.target === e.currentTarget) setMore(false) }}>
+      <section role="dialog" aria-modal="true" aria-label="Autres rubriques" className={`w-full bg-white p-5 text-[#34272a] ${position === 'top' ? 'rounded-b-2xl' : 'rounded-t-2xl pb-[calc(1.25rem+env(safe-area-inset-bottom))]'}`}>
         <header className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Autres rubriques</h2><button type="button" aria-label="Fermer" onClick={() => setMore(false)}><X size={20}/></button></header>
         {secondary.map(([Icon, label]) => <button type="button" key={label} onClick={() => go(label)} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-[#faf4f5]">
           <Icon size={19} className="text-[#9d1a27]"/>{label}{label === 'Notifications' && unread > 0 && <span className="ml-auto">{unread}</span>}

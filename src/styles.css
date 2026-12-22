@@ -122,37 +122,36 @@ body {
   animation: pulse-subtle 2.5s infinite ease-in-out;
 }
 
-@media (prefers-color-scheme: dark) {
-  .gather-admin-shell {
-    color-scheme: dark;
-    background: #1b1114 !important;
-    color: #ead9dc !important;
-  }
+.gather-admin-shell[data-admin-theme="light"] { color-scheme: light; }
+.gather-admin-shell[data-admin-theme="dark"] {
+  color-scheme: dark;
+  background: #1b1114 !important;
+  color: #ead9dc !important;
+}
 
-  .gather-admin-shell [class~="bg-white"],
-  .gather-admin-shell [class*="bg-[#f"],
-  .gather-admin-shell [class*="bg-[#e"],
-  .gather-admin-shell [class*="bg-[#d"] {
-    background-color: #291a1e !important;
-  }
+.gather-admin-shell[data-admin-theme="dark"] [class~="bg-white"],
+.gather-admin-shell[data-admin-theme="dark"] [class*="bg-[#f"],
+.gather-admin-shell[data-admin-theme="dark"] [class*="bg-[#e"],
+.gather-admin-shell[data-admin-theme="dark"] [class*="bg-[#d"] {
+  background-color: #291a1e !important;
+}
 
-  .gather-admin-shell [class*="border-[#e"],
-  .gather-admin-shell [class*="border-[#d"] {
-    border-color: #493138 !important;
-  }
+.gather-admin-shell[data-admin-theme="dark"] [class*="border-[#e"],
+.gather-admin-shell[data-admin-theme="dark"] [class*="border-[#d"] {
+  border-color: #493138 !important;
+}
 
-  .gather-admin-shell [class*="text-[#"] {
-    color: #ead9dc !important;
-  }
+.gather-admin-shell[data-admin-theme="dark"] [class*="text-[#"] {
+  color: #ead9dc !important;
+}
 
-  .gather-admin-shell input,
-  .gather-admin-shell textarea,
-  .gather-admin-shell select {
-    color-scheme: dark;
-    background-color: #211518;
-    color: #f7eff1;
-    border-color: #493138;
-  }
+.gather-admin-shell[data-admin-theme="dark"] input,
+.gather-admin-shell[data-admin-theme="dark"] textarea,
+.gather-admin-shell[data-admin-theme="dark"] select {
+  color-scheme: dark;
+  background-color: #211518;
+  color: #f7eff1;
+  border-color: #493138;
 }
 
 
