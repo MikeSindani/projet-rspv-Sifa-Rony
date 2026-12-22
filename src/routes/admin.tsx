@@ -39,6 +39,8 @@ import { StageAccessOptions } from '../components/StageAccessOptions'
 import { GuestEditSidebar, type GuestEditValues } from '../components/GuestEditSidebar'
 import { AdminNavigation } from '../components/AdminNavigation'
 import { AdminPreferenceSettings, AdminThemeButton, useAdminPreferences } from '../components/AdminPreferences'
+import { BrowserNotificationSettings } from '../components/BrowserNotificationSettings'
+import { useBrowserNotifications } from '../lib/browser-notifications'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/table'
 import { googleMapsUrl } from '../lib/maps-location'
 import { eventPrimaryStage, formatEventDay, validEventDate } from '../lib/event-date'
@@ -522,6 +524,7 @@ function AdminPage() {
     })
   }
   const [notificationReadAt, setNotificationReadAt] = useState(0)
+  const [notificationDataReady, setNotificationDataReady] = useState(false)
 
   const [eventType, setEventType] = useState('wedding')
   const [eventName, setEventName] = useState('')
@@ -584,11 +587,13 @@ function AdminPage() {
 
   const refresh = () =>
     fetch('/api/admin/events')
-      .then((r) => (r.ok ? r.json() : { account: null, events: [] }))
-      .then((payload: { account?: AccountMeta | null; events?: EventData[] }) => {
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload: { account?: AccountMeta | null; events?: EventData[] } | null) => {
+        if (!payload) return
         const rows = payload.events ?? []
         setAccountMeta(payload.account ?? null)
         setEvents(rows)
+        setNotificationDataReady(true)
         setSelected((currentSelected) =>
           rows.some((row) => row.id === currentSelected) ? currentSelected : rows[0]?.id ?? '',
         )
@@ -744,10 +749,28 @@ function AdminPage() {
   }
 
   useEffect(() => {
-    if (!session) return
+    setNotificationDataReady(false)
+    if (!session) { setEvents([]); return }
     refresh()
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 30000)
-    return () => window.clearInterval(timer)
+    const update = () => { void refresh() }
+    const timer = window.setInterval(update, 30000)
+    window.addEventListener('focus', update)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', update)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (!session) return
+    const openNotifications = () => {
+      if (window.location.hash === '#notifications') setSection('Notifications')
+    }
+    openNotifications()
+    window.addEventListener('hashchange', openNotifications)
+    return () => window.removeEventListener('hashchange', openNotifications)
   }, [session])
 
   useEffect(() => {
@@ -811,6 +834,7 @@ function AdminPage() {
     }),
   )).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)), [events])
   const unreadNotifications = notifications.filter((item) => Date.parse(item.date) > notificationReadAt).length
+  const browserNotifications = useBrowserNotifications(session?.user.email, notifications, notificationDataReady)
   const yes = people.filter((p) => p.response?.status === 'accepted')
   const arrived = people.filter((p) => p.checkIn)
   const pending = people.filter((p) => !p.response)
@@ -1643,6 +1667,7 @@ function AdminPage() {
 
         {section === 'Notifications' ? (
           <section className="space-y-4 rounded-2xl border border-[#ede6e7] bg-white p-5">
+            <BrowserNotificationSettings controls={browserNotifications}/>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-xl font-semibold">Confirmations et arrivées</h2>
                 <p className="mt-1 text-sm text-[#7b6e71]">Activité de vos événements, actualisée toutes les 30 secondes.</p></div>
@@ -2705,6 +2730,7 @@ function AdminPage() {
             </div>
             <AdminPreferenceSettings position={preferences.position} theme={preferences.theme}
               onPosition={preferences.changePosition} onTheme={preferences.changeTheme}/>
+            <BrowserNotificationSettings controls={browserNotifications}/>
             <section className="rounded-2xl bg-[#faf4f5] p-5">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
