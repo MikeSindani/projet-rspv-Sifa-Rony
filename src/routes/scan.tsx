@@ -1,7 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import jsQR from 'jsqr'
-import { ArrowLeft, Camera, CameraOff, Check, CircleAlert, ScanLine } from 'lucide-react'
+import { ArrowLeft, Camera, CameraOff, Check, CircleAlert, ScanLine, X } from 'lucide-react'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/table'
 
 export const Route = createFileRoute('/scan')({ component: ScanPage })
 
@@ -16,6 +17,56 @@ type ScanResult = {
   stage?: string
 }
 
+type ScanHistoryItem = {
+  id: string
+  name: string
+  group: string
+  number: string
+  stageId: string
+  stage: string
+  scannedAt: string
+  table?: string
+}
+
+type HistoryEvent = {
+  name: string
+  program: Array<{ id: string; title: string; date: string; requiresQr?: boolean; usesTables?: boolean }>
+  groups: Array<{ label: string; number: string; people: Array<{
+    id: string; name: string; seats?: Array<{ stageId: string; label: string }>
+    attendances?: Array<{ stageId: string; scannedAt: string }>
+  }> }>
+}
+
+function ScanResultDialog({ result, onClose }: { result: ScanResult; onClose: () => void }) {
+  const closeButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    closeButton.current?.focus()
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [onClose])
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onClose()
+  }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="scan-result-title"
+      className="w-full max-w-md rounded-2xl bg-white p-6 text-[#2d2426] shadow-xl">
+      <div className="flex items-start justify-between gap-3">
+        <span className={`grid h-12 w-12 place-items-center rounded-full ${result.ok ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+          {result.ok ? <Check size={24}/> : <CircleAlert size={24}/>}
+        </span>
+        <button ref={closeButton} type="button" aria-label="Fermer le résultat" onClick={onClose} className="rounded-lg p-2 hover:bg-[#faf4f5]"><X size={20}/></button>
+      </div>
+      <h2 id="scan-result-title" className="mt-4 text-xl font-semibold">{result.text}</h2>
+      {result.name && <p className="mt-2 text-2xl font-semibold">{result.name}</p>}
+      {result.group && <p className="mt-1 text-sm">Groupe · {result.group}</p>}
+      {result.number && <p className="mt-1 text-sm">Invitation n° {result.number}</p>}
+      {result.stage && <p className="mt-1 text-sm">Cérémonie · {result.stage}</p>}
+      {result.name && <p className="mt-4 rounded-xl bg-[#faf4f5] p-3 font-semibold">{result.table ? `Place · ${result.table}` : 'Aucune place attribuée pour cette cérémonie'}</p>}
+      <button type="button" onClick={onClose} className="mt-5 w-full rounded-xl bg-[#9d1a27] px-4 py-3 font-semibold text-white">Fermer</button>
+    </section>
+  </div>
+}
+
 function ScanPage() {
   const [value, setValue] = useState('')
   const [result, setResult] = useState<ScanResult | null>(null)
@@ -24,24 +75,38 @@ function ScanPage() {
   const [busy, setBusy] = useState(false)
   const [stageId, setStageId] = useState('')
   const [stages, setStages] = useState<Array<{ id: string; label: string }>>([])
+  const [history, setHistory] = useState<ScanHistoryItem[]>([])
+  const [historyError, setHistoryError] = useState('')
   const video = useRef<HTMLVideoElement>(null)
 
-  useEffect(() => {
-    fetch('/api/admin/events').then((response) => response.ok ? response.json() : null)
-      .then((data) => {
-        const available: Array<{ id: string; label: string }> = (data?.events ?? []).flatMap((event: { name: string; program: Array<{ id: string; title: string; date: string; requiresQr?: boolean }> }) =>
-          event.program.filter((stage) => stage.requiresQr).map((stage) => ({ id: stage.id, label: `${event.name} · ${stage.title} · ${stage.date}` })))
-        setStages(available)
-        if (available.length === 1) setStageId(available[0].id)
-      })
-      .catch(() => {})
+  const loadHistory = useCallback(async () => {
+    try {
+      const response = await fetch('/api/admin/events')
+      if (!response.ok) throw new Error('Historique indisponible')
+      const data: { events: HistoryEvent[] } = await response.json()
+      const entries: ScanHistoryItem[] = data.events.flatMap((event) => event.groups.flatMap((group) =>
+        group.people.flatMap((person) => (person.attendances ?? []).map((attendance) => {
+          const stage = event.program.find((item) => item.id === attendance.stageId)
+          return { id: `${person.id}:${attendance.stageId}`, name: person.name, group: group.label, number: group.number,
+            stageId: attendance.stageId, stage: stage?.title ?? 'Cérémonie', scannedAt: attendance.scannedAt,
+            table: stage?.usesTables ? person.seats?.find((seat) => seat.stageId === attendance.stageId)?.label : undefined }
+        }))))
+      setHistory(entries.sort((a, b) => Date.parse(b.scannedAt) - Date.parse(a.scannedAt)))
+      setHistoryError('')
+      const available: Array<{ id: string; label: string }> = data.events.flatMap((event) =>
+        event.program.filter((stage) => stage.requiresQr).map((stage) => ({ id: stage.id, label: `${event.name} · ${stage.title} · ${stage.date}` })))
+      setStages(available)
+      if (available.length === 1) setStageId(available[0].id)
+    } catch { setHistoryError('Impossible de charger la liste des scans.') }
   }, [])
+
+  useEffect(() => { void loadHistory() }, [loadHistory])
 
   const check = useCallback(async (raw: string) => {
     const token = raw.match(/[a-f0-9]{64}/i)?.[0]
     setResult(null)
     if (!token) {
-      setError('Ce QR ne contient pas de lien d’invitation valide.')
+      setResult({ ok: false, text: 'Ce QR ne contient pas de lien d’invitation valide.' })
       return
     }
     setBusy(true)
@@ -54,7 +119,7 @@ function ScanPage() {
       })
       const data = await response.json()
       if (!response.ok && !data.alreadyCheckedIn) {
-        setError(data.error ?? 'Invitation non valide')
+        setResult({ ok: false, text: data.error ?? 'Invitation non valide' })
         return
       }
       setResult({
@@ -67,12 +132,13 @@ function ScanPage() {
         table: data.table,
         stage: data.stage,
       })
+      void loadHistory()
     } catch {
-      setError('Le serveur est momentanément inaccessible. Réessayez.')
+      setResult({ ok: false, text: 'Le serveur est momentanément inaccessible. Réessayez.' })
     } finally {
       setBusy(false)
     }
-  }, [stageId])
+  }, [stageId, loadHistory])
 
   useEffect(() => {
     if (!camera || !video.current) return
@@ -155,15 +221,23 @@ function ScanPage() {
           </button>
           {error && <p role="alert" className="mt-4 flex gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800"><CircleAlert size={18}/>{error}</p>}
         </section>
-        {result && <section role="status" className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-950">
-          <p className="flex items-center gap-2 font-semibold"><Check size={20}/>{result.text}</p>
-          <h2 className="mt-3 text-2xl font-semibold">{result.name}</h2>
-          <p className="mt-1 text-sm">Invité confirmé {result.group && `· ${result.group}`}</p>
-          {result.number && <p className="mt-1 text-sm">Invitation n° {result.number}</p>}
-          {result.stage && <p className="mt-1 text-sm">{result.stage}</p>}
-          <p className="mt-4 rounded-xl bg-white/70 p-3 text-lg font-semibold">{result.table ? `Place : ${result.table}` : 'Aucune place attribuée pour cette cérémonie'}</p>
-          <a href="/admin" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4"><ArrowLeft size={16}/> Retour au tableau de bord</a>
-        </section>}
+        <section className="mt-5 rounded-2xl border border-[#eadfe1] bg-white p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="text-lg font-semibold">Personnes scannées</h2>
+              <p className="text-xs text-[#77666b]">{stageId ? 'Cérémonie sélectionnée' : 'Toutes les cérémonies'} · {history.filter((item) => !stageId || item.stageId === stageId).length} entrée(s)</p></div>
+            <button type="button" onClick={() => void loadHistory()} className="rounded-lg border border-[#eadfe1] px-3 py-2 text-sm font-semibold text-[#9d1a27]">Actualiser</button>
+          </div>
+          {historyError && <p role="alert" className="text-sm text-rose-700">{historyError}</p>}
+          {history.some((item) => !stageId || item.stageId === stageId) ? <Table>
+            <TableHeader><TableRow><TableHead>Personne</TableHead><TableHead>Cérémonie</TableHead><TableHead>Place</TableHead><TableHead>Heure du scan</TableHead></TableRow></TableHeader>
+            <TableBody>{history.filter((item) => !stageId || item.stageId === stageId).map((item) => <TableRow key={item.id}>
+              <TableCell><b>{item.name}</b><span className="block text-xs text-[#77666b]">{item.group} · {item.number}</span></TableCell>
+              <TableCell>{item.stage}</TableCell><TableCell>{item.table || '—'}</TableCell>
+              <TableCell><time dateTime={item.scannedAt}>{new Date(item.scannedAt).toLocaleString('fr-FR')}</time></TableCell>
+            </TableRow>)}</TableBody>
+          </Table> : <p className="py-6 text-center text-sm text-[#77666b]">Aucun scan enregistré pour cette sélection.</p>}
+        </section>
+        {result && <ScanResultDialog result={result} onClose={() => setResult(null)} />}
       </div>
     </main>
   )
