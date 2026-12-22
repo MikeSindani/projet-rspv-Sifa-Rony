@@ -14,7 +14,6 @@ import {
   Lock,
   LogOut,
   Mail,
-  MailPlus,
   Monitor,
   Plus,
   QrCode,
@@ -34,6 +33,7 @@ import {
 } from 'lucide-react'
 import { invitationTemplates, type InvitationTemplate } from '../lib/templates'
 import { InvitationTemplateRenderer } from '../components/InvitationTemplateRenderer'
+import { InvitationOverviewCard, InvitationReadPreview } from '../components/InvitationOverviewCard'
 import { StageMapsField } from '../components/StageMapsField'
 import { StageAccessOptions } from '../components/StageAccessOptions'
 import { GuestEditSidebar, type GuestEditValues } from '../components/GuestEditSidebar'
@@ -507,6 +507,7 @@ function AdminPage() {
   const [mobilePairingQr, setMobilePairingQr] = useState('')
   const [selected, setSelected] = useState('')
   const [selectedInvitationId, setSelectedInvitationId] = useState('')
+  const [readPreviewId, setReadPreviewId] = useState('')
   const [selectedPersonId, setSelectedPersonId] = useState('')
   const [editingPersonId, setEditingPersonId] = useState('')
   const [guestFilter, setGuestFilter] = useState<'all' | 'accepted' | 'pending' | 'arrived' | 'declined'>('all')
@@ -785,6 +786,15 @@ function AdminPage() {
 
   const current = events.find((e) => e.id === selected) ?? events[0]
   const currentInvitation = current?.invitations.find((invite) => invite.id === selectedInvitationId) ?? current?.invitations[0]
+  const readPreviewInvitation = current?.invitations.find((invite) => invite.id === readPreviewId)
+
+  function renderInvitationCard(invite: InvitationData, deletable = false) {
+    return <InvitationOverviewCard key={invite.id} invitation={invite} program={current?.program ?? []}
+      onOpen={() => { setSelectedInvitationId(invite.id); setSection('Détail invitation') }}
+      onPreview={() => setReadPreviewId(invite.id)}
+      onDelete={deletable ? () => deleteRecord('invitation', invite.id, invite.name) : undefined}
+      deleting={deleteBusyId === `invitation:${invite.id}`}/>
+  }
 
   useEffect(() => {
     if (current) {
@@ -2252,8 +2262,10 @@ function AdminPage() {
           </section>
         ) : section === 'Invitations' ? (
           <section className="space-y-5"><div className="flex items-center justify-between"><div><h2 className="text-xl font-semibold">Invitations · {current?.name ?? 'Sélectionnez un événement'}</h2><p className="mt-1 text-sm text-[#7b6e71]">Chaque invitation possède son template et sa liste de personnes.</p></div>{current && <button onClick={() => { setCreatingForEvent(current.id); setWizardStep(1); setLinks([]); setInvitationName(''); setGroup(''); setMembers(['']); setRsvpMode('SINGLE'); setNumber(`INV-${String(current.invitations.length + 1).padStart(3, '0')}`); setTemplate(invitationTemplates[0].slug); setCopySettings({ ...invitationTemplates[0].settings }); setSection('Créer une invitation') }} className={button}><Plus size={15}/> Nouvelle invitation</button>}</div>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{(current?.invitations ?? []).map((invite) => { const ps = invite.groups.flatMap(g => g.people); return <article key={invite.id} className="rounded-2xl border border-[#ede6e7] bg-white p-5 shadow-xs"><button type="button" onClick={() => { setSelectedInvitationId(invite.id); setSection('Détail invitation') }} className="w-full text-left hover:opacity-80"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f5e8ea] text-[#9d1a27]"><MailPlus size={20}/></span><h3 className="mt-4 font-semibold">{invite.name}</h3><p className="mt-1 text-xs text-[#8f8386]">{invitationTemplates.find(t=>t.slug===invite.template)?.name ?? invite.template}</p><p className="mt-4 text-sm text-[#7b6e71]">{ps.length} personne(s) · {ps.filter(p=>p.response?.status==='accepted').length} confirmée(s)</p></button><button type="button" disabled={deleteBusyId === `invitation:${invite.id}`} onClick={() => deleteRecord('invitation', invite.id, invite.name)} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14}/>{deleteBusyId === `invitation:${invite.id}` ? 'Suppression…' : 'Supprimer l’invitation'}</button></article> })}
-              {(current?.invitations.length ?? 0) === 0 && <div className="rounded-2xl border border-dashed bg-white p-10 text-center text-sm text-[#7b6e71]">Aucune invitation pour cet événement. Créez-en une pour un couple, une personne seule ou un groupe.</div>}</div>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {(current?.invitations ?? []).map((invite) => renderInvitationCard(invite, true))}
+            </div>
+            {(current?.invitations.length ?? 0) === 0 && <p className="rounded-2xl border border-dashed bg-white p-10 text-center text-sm text-[#7b6e71]">Aucune invitation pour cet événement.</p>}
           </section>
         ) : section === 'Détail événement' && current ? (
           <>
@@ -2869,6 +2881,17 @@ function AdminPage() {
               ))}
             </div>
 
+            {current && <section className="my-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-lg font-semibold">Aperçu des invitations</h2>
+                  <p className="mt-1 text-sm text-[#7b6e71]">Identifiez le modèle de chaque invitation et ouvrez son aperçu.</p></div>
+                <button type="button" onClick={() => setSection('Invitations')} className={softButton}>Toutes les invitations</button>
+              </div>
+              {current.invitations.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {current.invitations.map((invite) => renderInvitationCard(invite))}
+              </div> : <p className="rounded-xl border border-dashed p-5 text-sm text-[#7b6e71]">Aucune invitation pour cet événement.</p>}
+            </section>}
+
             <RsvpStatsPanel
               questions={current?.rsvpQuestions ?? []}
               confirmedPeople={yes}
@@ -3010,6 +3033,7 @@ function AdminPage() {
           </>
         )}
 
+        {readPreviewInvitation && <InvitationReadPreview invitation={readPreviewInvitation} program={current?.program ?? []} onClose={() => setReadPreviewId('')}/>}
         {editingPerson && <GuestEditSidebar key={editingPerson.id} guest={editingPerson} groups={editingGroups}
           stages={current?.program ?? []} seatOptions={seatOptions} onClose={() => setEditingPersonId('')}
           onSave={(values) => saveGuest(editingPerson.id, values)} onReset={() => resetGuest(editingPerson.id)} />}

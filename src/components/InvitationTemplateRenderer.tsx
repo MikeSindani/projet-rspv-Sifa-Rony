@@ -34,6 +34,7 @@ export function InvitationTemplateRenderer({
   showRsvp,
   interactiveEnvelope,
   onConfirm,
+  coverOnly,
 }: {
   template: string
   settings: Record<string, string>
@@ -46,6 +47,7 @@ export function InvitationTemplateRenderer({
   showRsvp?: boolean
   interactiveEnvelope?: boolean
   onConfirm?: () => void
+  coverOnly?: boolean
 }) {
   const selectedTemplate =
     invitationTemplates.find((item) => item.slug === template) ?? invitationTemplates[0]
@@ -65,6 +67,7 @@ export function InvitationTemplateRenderer({
         rsvpStatus={rsvpStatus}
         interactiveEnvelope={interactiveEnvelope}
         onConfirm={onConfirm}
+        coverOnly={coverOnly}
         showRsvp={showRsvp}
         rsvpSlot={
           rsvpSlot ?? (

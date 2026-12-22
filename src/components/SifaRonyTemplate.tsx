@@ -56,6 +56,7 @@ export type SifaRonyTemplateProps = {
   rsvpSlot?: React.ReactNode
   showRsvp?: boolean
   onConfirm?: () => void
+  coverOnly?: boolean
 }
 
 function coupleInitials(coupleNames: string) {
@@ -96,6 +97,7 @@ export function SifaRonyTemplate({
   rsvpSlot,
   showRsvp = true,
   onConfirm,
+  coverOnly = false,
 }: SifaRonyTemplateProps) {
   const [phase, setPhase] = useState<'closed' | 'opening' | 'open'>(
     interactiveEnvelope ? 'closed' : 'open',
@@ -198,6 +200,14 @@ export function SifaRonyTemplate({
         }, 1200)
       }, 250)
     }, 1600)
+  }
+
+  if (coverOnly) {
+    return <div className="pt-10" style={{ background: 'linear-gradient(155deg, #faf4ea, #f2e4cc, #e4d4bc)' }}>
+      {photoEdition
+        ? <PhotoInvitationHero settings={settings} program={program} guestName={guestName} invitationNumber={invitationNumber} invitationLabel={invitationLabel}/>
+        : <HeroCard settings={settings} program={program} guestName={guestName} invitationNumber={invitationNumber} invitationLabel={invitationLabel}/>}
+    </div>
   }
 
   return (
