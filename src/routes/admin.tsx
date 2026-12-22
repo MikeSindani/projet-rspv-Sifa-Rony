@@ -839,6 +839,17 @@ function AdminPage() {
     setNotice('Invité mis à jour.')
     await refresh()
   }
+
+  async function resetGuest(personId: string) {
+    const response = await fetch('/api/admin/events', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resetGuest: { personId } }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error ?? 'Réinitialisation impossible.')
+    setNotice('Invitation réinitialisée. La personne peut répondre à nouveau.')
+    await refresh()
+  }
   const filtered = people.filter((p) => {
     const matchesStatus = guestFilter === 'all'
       || (guestFilter === 'accepted' && p.response?.status === 'accepted')
@@ -2975,7 +2986,7 @@ function AdminPage() {
 
         {editingPerson && <GuestEditSidebar key={editingPerson.id} guest={editingPerson} groups={editingGroups}
           stages={current?.program ?? []} seatOptions={seatOptions} onClose={() => setEditingPersonId('')}
-          onSave={(values) => saveGuest(editingPerson.id, values)} />}
+          onSave={(values) => saveGuest(editingPerson.id, values)} onReset={() => resetGuest(editingPerson.id)} />}
         {preview && (
           <div
             role="dialog"

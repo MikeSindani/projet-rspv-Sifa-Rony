@@ -113,6 +113,7 @@ export const Route = createFileRoute('/api/admin/events')({
         table?: string
         stageTables?: Array<{ stageId: string; label: string }>
         guestEdit?: { personId: string; name: string; groupId: string; newGroupName?: string; seats: Array<{ stageId: string; label: string }> }
+        resetGuest?: { personId: string }
         eventId?: string
         eventActive?: boolean
         invitationId?: string
@@ -137,6 +138,19 @@ export const Route = createFileRoute('/api/admin/events')({
         }
       }
       try { data = await request.json() } catch { return Response.json({ error: 'JSON invalide' }, { status: 400 }) }
+      if (data.resetGuest) {
+        const person = await prisma.invitedPerson.findFirst({
+          where: { id: data.resetGuest.personId, group: { event: { ownerId: user.id } } },
+          select: { id: true },
+        })
+        if (!person) return Response.json({ error: 'Invité introuvable.' }, { status: 404 })
+        await prisma.$transaction([
+          prisma.stageAttendance.deleteMany({ where: { personId: person.id } }),
+          prisma.checkIn.deleteMany({ where: { personId: person.id } }),
+          prisma.rSVPResponse.deleteMany({ where: { personId: person.id } }),
+        ])
+        return Response.json({ ok: true })
+      }
       if (data.guestEdit) {
         const edit = data.guestEdit
         if (typeof edit.name !== 'string' || !edit.name.trim() || typeof edit.groupId !== 'string' || !Array.isArray(edit.seats)) {

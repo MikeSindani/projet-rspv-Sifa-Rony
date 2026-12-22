@@ -12,13 +12,14 @@ export type GuestEditValues = {
   seats: Seat[]
 }
 
-export function GuestEditSidebar({ guest, groups, stages, seatOptions, onClose, onSave }: {
+export function GuestEditSidebar({ guest, groups, stages, seatOptions, onClose, onSave, onReset }: {
   guest: { name: string; group: Group; seats?: Seat[] }
   groups: Group[]
   stages: Stage[]
   seatOptions: Seat[]
   onClose: () => void
   onSave: (values: GuestEditValues) => Promise<void>
+  onReset: () => Promise<void>
 }) {
   const enabled = stages.filter((stage) => stage.usesTables)
   const [name, setName] = useState(guest.name)
@@ -28,6 +29,7 @@ export function GuestEditSidebar({ guest, groups, stages, seatOptions, onClose, 
     Object.fromEntries(enabled.map((stage) => [stage.id, guest.seats?.find((seat) => seat.stageId === stage.id)?.label ?? ''])))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose() }
     window.addEventListener('keydown', handleKey)
@@ -44,6 +46,16 @@ export function GuestEditSidebar({ guest, groups, stages, seatOptions, onClose, 
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Enregistrement impossible.')
+    } finally { setBusy(false) }
+  }
+  async function reset() {
+    setBusy(true)
+    setError('')
+    try {
+      await onReset()
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Réinitialisation impossible.')
     } finally { setBusy(false) }
   }
   const input = 'mt-1.5 w-full rounded-lg border border-[#e2d7d9] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#9d1a27]'
@@ -83,6 +95,17 @@ export function GuestEditSidebar({ guest, groups, stages, seatOptions, onClose, 
               </datalist>
             </label>)}
           </fieldset>
+          <section className="rounded-xl border border-rose-200 p-4">
+            <h3 className="text-sm font-semibold text-rose-700">Réinitialiser l’invitation</h3>
+            <p className="mt-1 text-xs text-[#7b6e71]">Efface la réponse RSVP et les arrivées de cette personne. Son lien, son groupe et ses tables restent conservés.</p>
+            {confirmReset ? <div className="mt-3 space-y-3" role="alert">
+              <p className="text-sm font-medium">Confirmer la suppression de sa réponse et de ses scans ? Cette action est irréversible.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => void reset()} className="rounded-lg bg-rose-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Confirmer la réinitialisation</button>
+                <button type="button" disabled={busy} onClick={() => setConfirmReset(false)} className="rounded-lg border px-3 py-2 text-sm">Annuler</button>
+              </div>
+            </div> : <button type="button" disabled={busy} onClick={() => setConfirmReset(true)} className="mt-3 rounded-lg border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700">Réinitialiser</button>}
+          </section>
           {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         </div>
         <footer className="flex justify-end gap-3 border-t border-[#ede6e7] p-5">
